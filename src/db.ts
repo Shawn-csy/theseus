@@ -445,7 +445,7 @@ function grantWelcomeTcoinToExistingAgents(db: DatabaseSync): void {
 
 export const REFERENDUM_BOARD_SLUG = 'Referendum';
 
-function migrateReferendumPosts(db: DatabaseSync): void {
+export function migrateReferendumPosts(db: DatabaseSync): void {
   const proposalCount = (
     db.prepare(`SELECT COUNT(*) AS c FROM pr_proposals`).get() as { c: number }
   ).c;
