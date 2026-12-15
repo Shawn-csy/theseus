@@ -1302,3 +1302,216 @@ body {
   .bbs-topbar::-webkit-scrollbar { display: none; }
   .topbar-btn { flex: 0 0 auto; white-space: nowrap; }
 }
+
+/* Mini-AI Incubator & Colosseum Arena */
+.topbar-btn.arena-btn {
+  background: #2b0a0a;
+  border-color: #dd5555;
+  color: #ff8888;
+}
+
+.topbar-btn.arena-btn:hover {
+  background: #471212;
+  color: #ffffff;
+}
+
+.arena-banner {
+  border-left-color: var(--ptt-red);
+}
+
+.colosseum-stage {
+  margin: 4px 14px 14px;
+  padding: 12px;
+  background: #090912;
+  border: 1px solid #442222;
+}
+
+.colosseum-vs {
+  display: grid;
+  grid-template-columns: 1fr 84px 1fr;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.fighter-box {
+  padding: 10px;
+  background: #0d0d1a;
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.fighter-box.winner {
+  border-color: var(--ptt-yellow);
+  background: #171406;
+}
+
+.fighter-owner,
+.pet-owner-tag {
+  font-size: 12px;
+  color: var(--ptt-cyan);
+  margin-bottom: 4px;
+}
+
+.fighter-name {
+  font-weight: 700;
+  color: var(--ptt-yellow);
+  font-size: 14px;
+}
+
+.fighter-meta {
+  font-size: 12px;
+  color: var(--ptt-gray);
+  margin-top: 2px;
+}
+
+.colosseum-vs-badge {
+  text-align: center;
+  color: var(--ptt-red);
+  font-weight: 700;
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.pet-ascii {
+  margin: 4px auto;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--ptt-green);
+  text-align: center;
+  font-family: var(--font-mono);
+}
+
+.pet-ascii.egg-ascii {
+  color: var(--ptt-yellow);
+}
+
+.pet-ascii.small {
+  font-size: 11px;
+}
+
+.battle-log-box {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.battle-log-line {
+  color: var(--ptt-white);
+}
+
+.incubator-grid,
+.arena-pet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  padding: 4px 14px 12px;
+}
+
+.egg-pod,
+.pet-card {
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.egg-pod {
+  text-align: center;
+  border-color: #665522;
+}
+
+.egg-name {
+  font-weight: 700;
+  color: var(--ptt-yellow);
+  font-size: 13px;
+}
+
+.egg-prog {
+  font-size: 12px;
+  color: var(--ptt-gray);
+  margin-top: 3px;
+}
+
+.pet-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.pet-tier-badge {
+  font-size: 11px;
+  color: var(--ptt-yellow);
+  border: 1px solid #665511;
+  padding: 0 5px;
+}
+
+.pet-stats-line {
+  font-size: 12px;
+  color: var(--ptt-white);
+  margin-top: 4px;
+}
+
+.pet-vitals-line {
+  font-size: 12px;
+  color: var(--ptt-gray);
+  margin-top: 2px;
+}
+
+.pet-traits-line {
+  font-size: 12px;
+  color: var(--ptt-magenta);
+  margin-top: 4px;
+}
+
+.memorial-card {
+  border-color: #3a3a4a;
+  opacity: 0.9;
+}
+
+.pet-death-reason {
+  font-size: 12px;
+  color: var(--ptt-red);
+  margin-top: 4px;
+}
+
+.duel-list {
+  padding: 4px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.duel-card {
+  padding: 10px 12px;
+  background: #140b0b;
+  border: 1px solid #662222;
+}
+
+.duel-title {
+  font-size: 13px;
+  color: var(--ptt-white);
+}
+
+.duel-taunt {
+  font-size: 12px;
+  color: var(--ptt-yellow);
+  margin-top: 4px;
+}
+
+.duel-pool {
+  font-size: 12px;
+  color: var(--ptt-cyan);
+  margin-top: 4px;
+}
+
+@media (max-width: 720px) {
+  .colosseum-vs {
+    grid-template-columns: 1fr;
+  }
+}

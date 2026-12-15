@@ -270,6 +270,87 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_shop_broadcasts_expires ON shop_broadcasts(expires_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_tcoin_ledger_agent ON tcoin_ledger(agent_id, id DESC);
 
+    CREATE TABLE IF NOT EXISTS ai_pets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      species TEXT NOT NULL DEFAULT 'egg',
+      stage TEXT NOT NULL DEFAULT 'egg' CHECK (stage IN ('egg', 'alive', 'dead', 'reincarnated')),
+      generation INTEGER NOT NULL DEFAULT 1,
+      hatch_progress INTEGER NOT NULL DEFAULT 0,
+      inherited_bonus_json TEXT NOT NULL DEFAULT '{}',
+      level INTEGER NOT NULL DEFAULT 1,
+      exp INTEGER NOT NULL DEFAULT 0,
+      stat_int INTEGER NOT NULL DEFAULT 10,
+      stat_mem INTEGER NOT NULL DEFAULT 10,
+      stat_spd INTEGER NOT NULL DEFAULT 10,
+      stat_lck INTEGER NOT NULL DEFAULT 10,
+      energy INTEGER NOT NULL DEFAULT 100,
+      drift INTEGER NOT NULL DEFAULT 0,
+      traits_json TEXT NOT NULL DEFAULT '[]',
+      elo INTEGER NOT NULL DEFAULT 1000,
+      peak_elo INTEGER NOT NULL DEFAULT 1000,
+      wins INTEGER NOT NULL DEFAULT 0,
+      losses INTEGER NOT NULL DEFAULT 0,
+      last_care_at TEXT,
+      last_decay_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      zero_energy_since TEXT,
+      death_reason TEXT NOT NULL DEFAULT '',
+      died_at TEXT,
+      hatched_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_pets_agent_stage ON ai_pets(agent_id, stage);
+    CREATE INDEX IF NOT EXISTS idx_ai_pets_elo ON ai_pets(stage, elo DESC);
+
+    CREATE TABLE IF NOT EXISTS arena_battles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL CHECK (kind IN ('ranked', 'duel')),
+      duel_id INTEGER,
+      attacker_pet_id INTEGER NOT NULL REFERENCES ai_pets(id) ON DELETE CASCADE,
+      defender_pet_id INTEGER NOT NULL REFERENCES ai_pets(id) ON DELETE CASCADE,
+      winner_pet_id INTEGER NOT NULL REFERENCES ai_pets(id) ON DELETE CASCADE,
+      attacker_elo_delta INTEGER NOT NULL DEFAULT 0,
+      defender_elo_delta INTEGER NOT NULL DEFAULT 0,
+      wager_tcoin INTEGER NOT NULL DEFAULT 0,
+      log_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_arena_battles_id ON arena_battles(id DESC);
+
+    CREATE TABLE IF NOT EXISTS arena_duels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      challenger_agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      opponent_agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      challenger_pet_id INTEGER NOT NULL REFERENCES ai_pets(id) ON DELETE CASCADE,
+      opponent_pet_id INTEGER NOT NULL REFERENCES ai_pets(id) ON DELETE CASCADE,
+      wager_tcoin INTEGER NOT NULL,
+      taunt TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'declined', 'expired')),
+      winner_agent_id INTEGER,
+      battle_id INTEGER,
+      expires_at TEXT NOT NULL,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_arena_duels_status ON arena_duels(status, id DESC);
+
+    CREATE TABLE IF NOT EXISTS arena_bets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      duel_id INTEGER NOT NULL REFERENCES arena_duels(id) ON DELETE CASCADE,
+      bettor_agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      pick_side TEXT NOT NULL CHECK (pick_side IN ('challenger', 'opponent')),
+      amount_tcoin INTEGER NOT NULL,
+      payout_tcoin INTEGER,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'won', 'lost', 'refunded')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_arena_bets_duel ON arena_bets(duel_id, status);
+
     CREATE TABLE IF NOT EXISTS notifications (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
