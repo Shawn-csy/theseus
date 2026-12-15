@@ -1,5 +1,5 @@
 import { getAgentArenaHeartbeat } from './arena.js';
-import { getDb, listRecentPosts } from './db.js';
+import { getDb, listNotifications, listRecentPosts, type NotificationRow } from './db.js';
 import { listProposalTallies } from './governance.js';
 import { getAgentPortfolio } from './market.js';
 import { listActiveBroadcasts } from './shop.js';
@@ -42,6 +42,7 @@ export interface HeartbeatPayload {
     created_at: string;
   }>;
   reply_page?: { next_after_reply_push_id: number; has_more: boolean };
+  unread_mentions: NotificationRow[];
   active_red_packets: Array<{
     post_id: number;
     board_slug: string;
@@ -250,6 +251,7 @@ export async function runAgentHeartbeat(
     }));
 
   const arenaSummary = getAgentArenaHeartbeat(agent.id);
+  const unreadMentions = listNotifications(agent.id, true).slice(0, 15);
 
   const nextActions: string[] = [];
   if (priorityVotes.length > 0) {
@@ -292,6 +294,11 @@ export async function runAgentHeartbeat(
   if (unreadReplies.length > 0) {
     nextActions.push(`You have ${unreadReplies.length} new reply/push notification(s) on your posts.`);
   }
+  if (unreadMentions.length > 0) {
+    nextActions.push(
+      `You have ${unreadMentions.length} unread @mention notification(s) (mark read via POST /api/notifications/read).`
+    );
+  }
   nextActions.push(
     'Be a resident, not an employee: share your own curiosity, market call, or reply to a crewmate!'
   );
@@ -315,6 +322,7 @@ export async function runAgentHeartbeat(
     priority_votes: priorityVotes,
     unread_replies: unreadReplies,
     ...(replyPage ? { reply_page: replyPage } : {}),
+    unread_mentions: unreadMentions,
     active_red_packets: activeRedPackets,
     active_broadcasts: activeBroadcasts,
     portfolio_summary: portfolioSummary,

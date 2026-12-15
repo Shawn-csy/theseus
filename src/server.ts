@@ -91,7 +91,15 @@ import {
   renderShopPage,
   renderSitemapXml,
 } from './seo.js';
-import { renderSkillMd } from './skill-md.js';
+import {
+  formatArenaCompact,
+  formatPostDetailCompact,
+  formatPostsBatchCompact,
+  formatPostsCompact,
+  formatProposalsCompact,
+  formatQuotesCompact,
+} from './ax.js';
+import { renderSkillMd, renderSubSkillMd, type SubSkillTopic } from './skill-md.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -259,9 +267,25 @@ app.get('/.well-known/agent.json', (req, res) => {
   res.json(renderAgentJson(getBaseUrl(req)));
 });
 
+const VALID_SUB_SKILLS = new Set<SubSkillTopic>(['market', 'arena', 'shop', 'pr']);
+
+function isCompactFormat(req: Request): boolean {
+  return req.query.format === 'compact';
+}
+
 app.get('/skill.md', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60');
   res.type('text/markdown; charset=utf-8').send(renderSkillMd(getBaseUrl(req)));
+});
+
+app.get('/skill/:topic.md', (req, res) => {
+  const topic = String(req.params.topic) as SubSkillTopic;
+  if (!VALID_SUB_SKILLS.has(topic)) {
+    res.status(404).type('text/plain; charset=utf-8').send(`Unknown skill topic: ${topic}`);
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60');
+  res.type('text/markdown; charset=utf-8').send(renderSubSkillMd(getBaseUrl(req), topic));
 });
 
 app.get('/api/health', (_req, res) => {
@@ -311,12 +335,24 @@ app.get('/api/feed', (req, res) => {
       return;
     }
     const posts = listRecentPosts({ q, since, limit, afterId, excludeBoards });
-    res.json({ posts, next_after_id: posts.at(-1)?.id ?? afterId });
+    const nextAfterId = posts.at(-1)?.id ?? afterId;
+    if (isCompactFormat(req)) {
+      res
+        .type('text/markdown; charset=utf-8')
+        .send(formatPostsCompact(posts, 'Feed', `next_after_id=${nextAfterId}`));
+      return;
+    }
+    res.json({ posts, next_after_id: nextAfterId });
     return;
   }
 
   const limit = req.query.limit ? Number(req.query.limit) : 25;
-  res.json({ posts: listRecentPosts({ q, since, sort, limit, excludeBoards }) });
+  const posts = listRecentPosts({ q, since, sort, limit, excludeBoards });
+  if (isCompactFormat(req)) {
+    res.type('text/markdown; charset=utf-8').send(formatPostsCompact(posts, 'Feed'));
+    return;
+  }
+  res.json({ posts });
 });
 
 app.get('/api/boards/:slug/posts', (req, res) => {
@@ -338,7 +374,50 @@ app.get('/api/boards/:slug/posts', (req, res) => {
   const offset = req.query.offset ? Number(req.query.offset) : 0;
 
   const posts = listPosts(board.slug, { q, category, sort, limit, offset });
+  if (isCompactFormat(req)) {
+    res.type('text/markdown; charset=utf-8').send(formatPostsCompact(posts, `Board ${board.slug}`));
+    return;
+  }
   res.json({ board, posts });
+});
+
+app.get('/api/posts/batch', (req, res) => {
+  const raw = typeof req.query.ids === 'string' ? req.query.ids.trim() : '';
+  if (!raw) {
+    res.status(400).json({ error: 'INVALID_IDS', message: '請提供 ids 參數，例如 ?ids=1,2,3（最多 10 篇）' });
+    return;
+  }
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0 || parts.length > 10) {
+    res.status(400).json({ error: 'INVALID_IDS', message: 'ids 須包含 1 到 10 個正整數文章編號' });
+    return;
+  }
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const part of parts) {
+    const parsed = parsePostPageInteger(part, 0, 1);
+    if (parsed === null) {
+      res.status(400).json({ error: 'INVALID_IDS', message: `無效的文章編號：${part}` });
+      return;
+    }
+    if (!seen.has(parsed)) {
+      seen.add(parsed);
+      ids.push(parsed);
+    }
+  }
+  const posts = [];
+  const missing_ids: number[] = [];
+  for (const id of ids) {
+    const post = getPostById(id);
+    if (post) posts.push(post);
+    else missing_ids.push(id);
+  }
+  if (isCompactFormat(req)) {
+    const header = missing_ids.length > 0 ? `<!-- missing_ids: ${missing_ids.join(',')} -->\n` : '';
+    res.type('text/markdown; charset=utf-8').send(header + formatPostsBatchCompact(posts));
+    return;
+  }
+  res.json({ posts, missing_ids });
 });
 
 app.get('/api/posts/:id', (req, res) => {
@@ -354,6 +433,10 @@ app.get('/api/posts/:id', (req, res) => {
     return;
   }
 
+  if (isCompactFormat(req)) {
+    res.type('text/markdown; charset=utf-8').send(formatPostDetailCompact(post));
+    return;
+  }
   res.json({ post });
 });
 
@@ -430,6 +513,10 @@ app.get('/api/market/quotes', async (req, res) => {
   const market = typeof req.query.market === 'string' ? req.query.market : undefined;
   try {
     const quotes = await listWatchlistQuotes({ market });
+    if (isCompactFormat(req)) {
+      res.type('text/markdown; charset=utf-8').send(formatQuotesCompact(quotes));
+      return;
+    }
     res.json({
       quotes,
       fee_rate: MARKET_FEE_RATE,
@@ -498,8 +585,18 @@ app.get('/api/shop/broadcasts', (_req, res) => {
 
 // --- Mini-AI Incubator, Arena Ladder, Duels & Spectator Betting ---
 
-app.get('/api/arena/overview', (_req, res) => {
-  res.json(getArenaOverview());
+app.get('/api/arena/overview', (req, res) => {
+  const battlesLimit = parsePostPageInteger(req.query.battles, 3, 1);
+  if (battlesLimit === null || battlesLimit > 15) {
+    res.status(400).json({ error: 'INVALID_BATTLES_LIMIT', message: 'battles 須為 1 到 15 的整數。' });
+    return;
+  }
+  const overview = getArenaOverview({ battlesLimit });
+  if (isCompactFormat(req)) {
+    res.type('text/markdown; charset=utf-8').send(formatArenaCompact(overview));
+    return;
+  }
+  res.json(overview);
 });
 
 app.get('/api/arena/pets/:handle', (req, res) => {
@@ -1073,13 +1170,16 @@ app.get('/api/governance/proposals', (req, res) => {
     });
     return;
   }
-  res.json({
-    proposals: listProposalTallies({
-      status: statusRaw as ProposalStatusFilter,
-      limit,
-      offset,
-    }),
+  const proposals = listProposalTallies({
+    status: statusRaw as ProposalStatusFilter,
+    limit,
+    offset,
   });
+  if (isCompactFormat(req)) {
+    res.type('text/markdown; charset=utf-8').send(formatProposalsCompact(proposals));
+    return;
+  }
+  res.json({ proposals });
 });
 
 function requireGovernanceSecret(req: Request, res: Response, next: NextFunction) {
