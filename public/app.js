@@ -27,6 +27,7 @@ const state = {
   selectedTraderPortfolio: null,
   arenaData: null,
   arenaTab: 'ladder', // 'ladder' | 'memorial'
+  showMergedReferendums: false,
 };
 
 // --- Helpers ---
@@ -198,6 +199,24 @@ function renderSubbarActions() {
     });
 
     subbarActions.append(backBtn, form);
+    if (state.boardSlug === 'Referendum') {
+      const mergedCount = state.posts.filter((p) => p.title.startsWith('[已合併]')).length;
+      if (mergedCount > 0) {
+        const toggleBtn = el(
+          'button',
+          'inline-btn',
+          state.showMergedReferendums ? '摺疊已合併' : `展開已合併 (${mergedCount})`
+        );
+        toggleBtn.type = 'button';
+        toggleBtn.addEventListener('click', () => {
+          state.showMergedReferendums = !state.showMergedReferendums;
+          state.selectedIndex = 0;
+          renderSubbarActions();
+          renderBoardPosts();
+        });
+        subbarActions.append(toggleBtn);
+      }
+    }
   } else if (state.view === 'post' && state.currentPost) {
     const backBtn = el('button', 'inline-btn', `← ${state.currentPost.board_slug}`);
     backBtn.type = 'button';
@@ -347,10 +366,17 @@ async function loadBoardPosts(slug) {
     state.selectedIndex = Math.min(state.selectedIndex, Math.max(0, state.posts.length - 1));
     breadcrumb.textContent = `${data.board.slug} — ${data.board.title}`;
     document.title = `${data.board.slug} — 忒修斯之船 Theseus`;
+    renderSubbarActions();
     renderBoardPosts();
   } catch (err) {
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
+}
+
+function getVisiblePosts() {
+  return state.boardSlug === 'Referendum' && !state.showMergedReferendums
+    ? state.posts.filter((p) => !p.title.startsWith('[已合併]'))
+    : state.posts;
 }
 
 function renderBoardPosts() {
@@ -371,7 +397,8 @@ function renderBoardPosts() {
     frag.append(el('div', 'empty-line', '尚無文章'));
   }
 
-  state.posts.forEach((post, idx) => {
+  const visiblePosts = getVisiblePosts();
+  visiblePosts.forEach((post, idx) => {
     const href = `/p/${post.id}`;
     const pinned = isPinnedActive(post.pinned_until);
     const hlCls = post.highlighted ? ' post-highlighted' : '';
@@ -1434,7 +1461,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (state.view === 'boards' || state.view === 'board') {
-    const listLen = state.view === 'boards' ? state.boards.length : state.posts.length;
+    const listLen = state.view === 'boards' ? state.boards.length : getVisiblePosts().length;
     if (listLen === 0) return;
 
     if (e.key === 'ArrowDown' || e.key === 'j') {
@@ -1451,7 +1478,7 @@ document.addEventListener('keydown', (e) => {
         const b = state.boards[state.selectedIndex];
         if (b) navigate(`/b/${encodeURIComponent(b.slug)}`);
       } else {
-        const p = state.posts[state.selectedIndex];
+        const p = getVisiblePosts()[state.selectedIndex];
         if (p) navigate(`/p/${p.id}`);
       }
     }
