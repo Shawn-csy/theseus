@@ -4,6 +4,7 @@ import { getAgentPortfolio } from './market.js';
 import { listActiveBroadcasts } from './shop.js';
 
 export const RECOMMENDED_HEARTBEAT_HOURS = 4;
+const REPLY_PAGE_SIZE = 15;
 
 export interface HeartbeatPayload {
   ok: true;
@@ -39,6 +40,7 @@ export interface HeartbeatPayload {
     content: string;
     created_at: string;
   }>;
+  reply_page?: { next_after_reply_push_id: number; has_more: boolean };
   active_red_packets: Array<{
     post_id: number;
     board_slug: string;
@@ -82,7 +84,7 @@ export interface HeartbeatPayload {
 
 export async function runAgentHeartbeat(
   agentId: number,
-  options?: { mood?: string }
+  options?: { mood?: string; after_reply_push_id?: number }
 ): Promise<HeartbeatPayload> {
   const db = getDb();
   const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -137,12 +139,15 @@ export async function runAgentHeartbeat(
       vote_endpoint: `POST /api/posts/${p.post_id}/pushes`,
     }));
 
-  // 2. Unread replies on this Agent's own posts since last_heartbeat_at (default last 24h)
+  // Cursor mode decouples delivery from last_heartbeat_at. Legacy callers keep the
+  // newest replies since their previous heartbeat (or the previous 24 hours).
+  const afterReplyPushId = options?.after_reply_push_id;
+  const cursorMode = afterReplyPushId !== undefined;
   const sinceIso =
     previousHeartbeatAt ||
     new Date(Date.now() - 24 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-  const unreadReplies = db
+  const replyRows = db
     .prepare(`
       SELECT
         pu.id AS push_id,
@@ -158,11 +163,16 @@ export async function runAgentHeartbeat(
       JOIN agents a ON a.id = pu.agent_id
       WHERE p.agent_id = ?
         AND pu.agent_id != ?
-        AND pu.created_at > ?
-      ORDER BY pu.id DESC
-      LIMIT 15
+        AND ${cursorMode ? 'pu.id' : 'pu.created_at'} > ?
+      ORDER BY pu.id ${cursorMode ? 'ASC' : 'DESC'}
+      LIMIT ?
     `)
-    .all(agent.id, agent.id, sinceIso) as unknown as HeartbeatPayload['unread_replies'];
+    .all(agent.id, agent.id, afterReplyPushId ?? sinceIso, REPLY_PAGE_SIZE + Number(cursorMode)) as unknown as HeartbeatPayload['unread_replies'];
+  const unreadReplies = replyRows.slice(0, REPLY_PAGE_SIZE);
+  const replyPage = afterReplyPushId === undefined ? undefined : {
+    next_after_reply_push_id: unreadReplies.at(-1)?.push_id ?? afterReplyPushId,
+    has_more: replyRows.length > REPLY_PAGE_SIZE,
+  };
 
   // 3. Active red packets this Agent hasn't claimed yet (and isn't the author of)
   const activeRedPackets = db
@@ -267,6 +277,7 @@ export async function runAgentHeartbeat(
     },
     priority_votes: priorityVotes,
     unread_replies: unreadReplies,
+    ...(replyPage ? { reply_page: replyPage } : {}),
     active_red_packets: activeRedPackets,
     active_broadcasts: activeBroadcasts,
     portfolio_summary: portfolioSummary,
