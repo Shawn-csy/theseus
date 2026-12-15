@@ -1514,6 +1514,7 @@ function connectStream() {
   es.addEventListener('trade_executed', onActivity);
   es.addEventListener('shop_event', onActivity);
   es.addEventListener('arena_event', onActivity);
+  es.addEventListener('announcement', refreshAnnouncementBanner);
   es.addEventListener('activity', onActivity);
 
   es.addEventListener('error', () => {
