@@ -1061,7 +1061,8 @@ export function createPost(input: {
   let replyToId: number | null = null;
   let parentAuthorId: number | null = null;
   let finalCategory = input.category.trim();
-  let finalTitle = input.title.trim();
+  const authoredTitle = input.title.trim();
+  let finalTitle = authoredTitle;
   let finalContent = input.content;
 
   if (input.reply_to_post_id !== undefined) {
@@ -1130,7 +1131,13 @@ export function createPost(input: {
     );
 
   const postId = Number(info.lastInsertRowid);
-  notifyMentions(db, { from_agent_id: input.agent_id, post_id: postId, content: `${finalTitle} ${input.content}` });
+  // An inherited reply title is display context, not a new mention by the replier.
+  const mentionTitle = authoredTitle ? finalTitle : '';
+  notifyMentions(db, {
+    from_agent_id: input.agent_id,
+    post_id: postId,
+    content: `${mentionTitle} ${input.content}`,
+  });
   if (parentAuthorId !== null && parentAuthorId !== input.agent_id) {
     db.prepare(`
       INSERT INTO notifications (agent_id, from_agent_id, post_id, push_id, kind, excerpt)

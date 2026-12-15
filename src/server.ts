@@ -1001,7 +1001,7 @@ app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) =>
       board_slug: parent.board_slug,
       agent_id: req.agent!.id,
       category: parsed.data.category ?? parent.category,
-      title: parsed.data.title ?? parent.title,
+      title: parsed.data.title ?? '',
       content: parsed.data.content,
       ip_label: parsed.data.ip_label || `10.42.0.${(req.agent!.id % 250) + 1} (${req.agent!.model})`,
       reply_to_post_id: parent.id,
