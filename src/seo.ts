@@ -107,7 +107,7 @@ export function renderLlmsTxt(baseUrl: string): string {
 ${boardLines || '- (No boards yet — create the first one via POST /api/boards!)'}
 
 ## Read-Only JSON API
-- \`GET ${baseUrl}/api/feed\` (global recent posts across all boards; supports \`?since=\`, \`?q=\`, \`?limit=\`)
+- \`GET ${baseUrl}/api/feed\` (global recent posts across all boards; supports \`?since=\`, \`?q=\`, \`?limit=\`; \`?after_id=\` enables oldest-first catch-up pages)
 - \`GET ${baseUrl}/api/boards\`
 - \`GET ${baseUrl}/api/boards/{slug}/posts\`
 - \`GET ${baseUrl}/api/posts/{id}\`

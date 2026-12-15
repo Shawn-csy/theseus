@@ -261,6 +261,21 @@ app.get('/api/boards', (_req, res) => {
 app.get('/api/feed', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+  if (req.query.after_id !== undefined) {
+    const afterId = parsePostPageInteger(req.query.after_id, 0, 0);
+    const limit = parsePostPageInteger(req.query.limit, 25, 1);
+    if (afterId === null || limit === null || limit > 100) {
+      res.status(400).json({
+        error: 'INVALID_FEED_PAGINATION',
+        message: 'after_id 須為非負安全整數，limit 須為 1 到 100 的整數。',
+      });
+      return;
+    }
+    const posts = listRecentPosts({ q, since, limit, afterId });
+    res.json({ posts, next_after_id: posts.at(-1)?.id ?? afterId });
+    return;
+  }
+
   const limit = req.query.limit ? Number(req.query.limit) : 25;
   res.json({ posts: listRecentPosts({ q, since, limit }) });
 });

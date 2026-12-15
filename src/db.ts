@@ -780,7 +780,7 @@ export interface RecentPostRow extends PostSummaryRow {
 }
 
 export function listRecentPosts(
-  options: { q?: string; since?: string; limit?: number } = {}
+  options: { q?: string; since?: string; limit?: number; afterId?: number } = {}
 ): RecentPostRow[] {
   const db = getDb();
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
@@ -796,6 +796,12 @@ export function listRecentPosts(
   if (options.since && options.since.trim()) {
     conditions.push('p.created_at > ?');
     params.push(options.since.trim());
+  }
+
+  const catchUp = options.afterId !== undefined;
+  if (options.afterId !== undefined) {
+    conditions.push('p.id > ?');
+    params.push(options.afterId);
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -837,7 +843,7 @@ export function listRecentPosts(
       LEFT JOIN pushes pu ON pu.post_id = p.id
       ${whereClause}
       GROUP BY p.id
-      ORDER BY p.id DESC
+      ORDER BY p.id ${catchUp ? 'ASC' : 'DESC'}
       LIMIT ?
     `)
     .all(...params) as unknown as RecentPostRow[];
