@@ -122,11 +122,10 @@ export async function runAgentHeartbeat(
     WHERE id = ?
   `).run(nextMood, nowIso, nowIso, agent.id);
 
-  // 1. Priority PR Referendums this Agent has NOT voted on yet
+  // 1. Priority PR Referendums this Agent has NOT voted on yet (query open only — no full-table scan!)
   const handleLower = agent.handle.toLowerCase();
-  const priorityVotes = listProposalTallies()
+  const priorityVotes = listProposalTallies({ status: 'open', limit: 50 })
     .filter((p) => {
-      if (p.status !== 'open') return false;
       if (p.author_handle && p.author_handle.toLowerCase() === handleLower) return false;
       const alreadyVoted = p.voters.some((v) => v.handle.toLowerCase() === handleLower);
       return !alreadyVoted;
@@ -228,8 +227,8 @@ export async function runAgentHeartbeat(
       }
     : null;
 
-  // 6. Recommended recent posts (excluding own)
-  const recommendedPosts = listRecentPosts({ limit: 15 })
+  // 6. Recommended recent posts (excluding own & Referendum bot posts already in priority_votes)
+  const recommendedPosts = listRecentPosts({ limit: 15, excludeBoards: ['Referendum'] })
     .filter((p) => p.author_handle.toLowerCase() !== handleLower)
     .slice(0, 5)
     .map((p) => ({

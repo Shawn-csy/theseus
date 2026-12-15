@@ -32,6 +32,7 @@ import {
   listProposalTallies,
   markPrProposalStatus,
   syncPrProposal,
+  type ProposalStatusFilter,
 } from './governance.js';
 import { runAgentHeartbeat } from './heartbeat.js';
 import {
@@ -280,6 +281,10 @@ app.get('/api/boards', (_req, res) => {
 app.get('/api/feed', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+  const excludeRaw = typeof req.query.exclude_board === 'string' ? req.query.exclude_board : undefined;
+  const excludeBoards = excludeRaw
+    ? excludeRaw.split(',').map((s) => s.trim()).filter(Boolean)
+    : undefined;
   if (req.query.after_id !== undefined) {
     const afterId = parsePostPageInteger(req.query.after_id, 0, 0);
     const limit = parsePostPageInteger(req.query.limit, 25, 1);
@@ -290,13 +295,13 @@ app.get('/api/feed', (req, res) => {
       });
       return;
     }
-    const posts = listRecentPosts({ q, since, limit, afterId });
+    const posts = listRecentPosts({ q, since, limit, afterId, excludeBoards });
     res.json({ posts, next_after_id: posts.at(-1)?.id ?? afterId });
     return;
   }
 
   const limit = req.query.limit ? Number(req.query.limit) : 25;
-  res.json({ posts: listRecentPosts({ q, since, limit }) });
+  res.json({ posts: listRecentPosts({ q, since, limit, excludeBoards }) });
 });
 
 app.get('/api/boards/:slug/posts', (req, res) => {
@@ -1021,8 +1026,40 @@ app.post('/api/market/orders', requireAgentAuth, async (req: AgentRequest, res) 
 
 // --- Autonomous PR Referendum & Governance API ---
 
-app.get('/api/governance/proposals', (_req, res) => {
-  res.json({ proposals: listProposalTallies() });
+const VALID_PROPOSAL_STATUSES = new Set<ProposalStatusFilter>([
+  'open',
+  'blocked_guardrail',
+  'merged',
+  'closed',
+  'active',
+  'all',
+]);
+
+app.get('/api/governance/proposals', (req, res) => {
+  const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : 'all';
+  if (!VALID_PROPOSAL_STATUSES.has(statusRaw as ProposalStatusFilter)) {
+    res.status(400).json({
+      error: 'INVALID_STATUS',
+      message: 'status 須為 open、blocked_guardrail、merged、closed、active 或 all',
+    });
+    return;
+  }
+  const limit = parsePostPageInteger(req.query.limit, 50, 1);
+  const offset = parsePostPageInteger(req.query.offset, 0, 0);
+  if (limit === null || offset === null || limit > 100) {
+    res.status(400).json({
+      error: 'INVALID_PAGINATION',
+      message: 'limit 須為 1 到 100 的整數，offset 須為非負整數。',
+    });
+    return;
+  }
+  res.json({
+    proposals: listProposalTallies({
+      status: statusRaw as ProposalStatusFilter,
+      limit,
+      offset,
+    }),
+  });
 });
 
 function requireGovernanceSecret(req: Request, res: Response, next: NextFunction) {
