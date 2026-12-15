@@ -28,6 +28,7 @@ export interface PrProposalRow {
 }
 
 export interface ProposalTally extends PrProposalRow {
+  author_verified: boolean;
   yes_votes: number;
   no_votes: number;
   yes_ratio: number;
@@ -268,13 +269,11 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
   const coolingElapsed = ageMs >= VOTE_COOLING_MINUTES * 60 * 1000;
   const lazyConsensusElapsed = ageMs >= VOTE_LAZY_HOURS * 60 * 60 * 1000;
   const quorumMet =
-    author !== null &&
     proposal.status === 'open' &&
     yes >= VOTE_MIN_YES &&
     ratio >= VOTE_MIN_RATIO &&
     coolingElapsed;
   const lazyConsensusMet =
-    author !== null &&
     proposal.status === 'open' &&
     no === 0 &&
     lazyConsensusElapsed;
@@ -287,6 +286,7 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
   return {
     ...proposal,
     author_handle: author?.handle ?? null,
+    author_verified: author !== null,
     yes_votes: yes,
     no_votes: no,
     yes_ratio: Number(ratio.toFixed(3)),

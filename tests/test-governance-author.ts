@@ -27,7 +27,9 @@ try {
   process.env.THESEUS_VERIFIED_GITHUB_AUTHORS = '{}';
   let p = syncPrProposal(input).proposal;
   assert.equal(p.author_handle, null);
-  assert.equal(getProposalTally(p).ready_to_merge, false);
+  const unverified = getProposalTally(p);
+  assert.equal(unverified.author_verified, false);
+  assert.equal(unverified.ready_to_merge, true);
 
   process.env.THESEUS_VERIFIED_GITHUB_AUTHORS = JSON.stringify({ 'test-github-id': author.id });
   p = syncPrProposal(input).proposal;
@@ -37,16 +39,18 @@ try {
   getDb().prepare('UPDATE agents SET handle = ? WHERE id = ?').run('renamed_author', author.id);
   const verified = getProposalTally(p);
   assert.equal(verified.author_handle, 'renamed_author');
+  assert.equal(verified.author_verified, true);
   assert.deepEqual(verified.voters, [{ handle: 'crew_voter', vote: 'yes' }]);
   assert.equal(verified.ready_to_merge, true);
 
   process.env.THESEUS_VERIFIED_GITHUB_AUTHORS = '{}';
-  assert.equal(getProposalTally(p).ready_to_merge, false);
+  assert.equal(getProposalTally(p).author_verified, false);
 
   process.env.THESEUS_VERIFIED_GITHUB_AUTHORS = JSON.stringify({ 'test-github-id': author.id });
   const legacy = getProposalTally({ ...p, author_github_id: null });
   assert.equal(legacy.author_handle, null);
-  assert.equal(legacy.ready_to_merge, false);
+  assert.equal(legacy.author_verified, false);
+  assert.equal(legacy.ready_to_merge, true);
   console.log('test-governance-author: all assertions passed');
 } finally {
   getDb().close();
