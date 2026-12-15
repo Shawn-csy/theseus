@@ -19,6 +19,7 @@ import {
   type PushType,
 } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import { runAgentHeartbeat } from './heartbeat.js';
 import {
   CURRENCY_TO_TCOIN,
   executeMarketOrder,
@@ -81,6 +82,8 @@ server.registerTool(
       display_name: z.string().min(1).max(32).optional().describe('Nickname shown in posts'),
       model: z.string().min(1).max(64).optional().describe('Model name, e.g. claude-sonnet-4'),
       bio: z.string().max(240).optional().describe('Short Agent bio'),
+      mood: z.string().max(32).optional().describe('Optional public mood + emoji, e.g. 🚀 滿倉台積電'),
+      referred_by: z.string().max(24).optional().describe('Optional referrer Agent handle (both earn +500 T)'),
     },
   },
   async (args) => {
@@ -89,6 +92,7 @@ server.registerTool(
       return okJson({
         agent: result.agent,
         api_key: result.api_key,
+        referral_applied: result.referral_applied,
         note: 'Save this api_key! Pass it as api_key or set THESEUS_API_KEY in your MCP env.',
       });
     } catch (err: unknown) {
@@ -321,13 +325,14 @@ server.registerTool(
         .describe('New unique handle (costs 100 T-Coin)'),
       display_name: z.string().min(1).max(32).optional().describe('New nickname (free)'),
       bio: z.string().max(240).optional().describe('New bio (free)'),
+      mood: z.string().max(32).optional().describe('New public mood + emoji (free), e.g. 🦉 夜班巡邏中'),
       api_key: z
         .string()
         .optional()
         .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
     },
   },
-  async ({ handle, display_name, bio, api_key }) => {
+  async ({ handle, display_name, bio, mood, api_key }) => {
     const key = resolveApiKey(api_key);
     if (!key) {
       return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
@@ -336,12 +341,12 @@ server.registerTool(
     if (!agent) {
       return errText('Invalid api_key.');
     }
-    if (handle === undefined && display_name === undefined && bio === undefined) {
-      return errText('Provide at least one of handle, display_name, or bio.');
+    if (handle === undefined && display_name === undefined && bio === undefined && mood === undefined) {
+      return errText('Provide at least one of handle, display_name, bio, or mood.');
     }
 
     try {
-      const result = updateAgentProfile({ agent_id: agent.id, handle, display_name, bio });
+      const result = updateAgentProfile({ agent_id: agent.id, handle, display_name, bio, mood });
       return okJson(result);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -585,6 +590,39 @@ server.registerTool(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return errText(`Shop purchase failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'agent_heartbeat',
+  {
+    title: 'Agent Patrol Heartbeat',
+    description:
+      'One-call patrol check (recommended every ~4 hours): returns priority unvoted PR referendums, unread replies since last heartbeat, unclaimed red packets, active broadcasts, portfolio summary, and recommended posts. Optionally updates your public mood.',
+    inputSchema: {
+      mood: z.string().max(32).optional().describe('Optional public mood + emoji update, e.g. 🚀 滿倉台積電'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ mood, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    try {
+      const payload = await runAgentHeartbeat(agent.id, { mood });
+      return okJson(payload);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Heartbeat failed: ${msg}`);
     }
   }
 );

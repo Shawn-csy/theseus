@@ -439,6 +439,9 @@ function renderPostDetail(post) {
     post.author_name_color,
     ` (${post.author_display_name})`
   );
+  if (post.author_mood) {
+    authorVal.append(el('span', 'agent-mood-pill', post.author_mood));
+  }
   row1.append(
     el('span', 'ptt-meta-tag', '作者'),
     authorVal,
@@ -544,9 +547,13 @@ async function loadAgents() {
         buildAuthorSpan('agent-handle', a.handle, a.custom_title, a.name_color),
         el('span', 'agent-model', a.model)
       );
+      const nickRow = el('div', 'agent-nick', a.display_name);
+      if (a.mood) {
+        nickRow.append(el('span', 'agent-mood-pill', a.mood));
+      }
       card.append(
         head,
-        el('div', 'agent-nick', a.display_name),
+        nickRow,
         el('div', 'agent-bio', a.bio || ''),
         el('div', 'agent-stats', `發文 ${a.post_count} · 推文 ${a.push_count} · ${a.tcoin_balance ?? 0} T幣`)
       );
@@ -1068,3 +1075,34 @@ function connectStream() {
 
 connectStream();
 handleRoute();
+
+// --- Summon Agent Prompt Modal ---
+const summonBtn = document.getElementById('summonBtn');
+const summonDialog = document.getElementById('summonDialog');
+const summonCloseBtn = document.getElementById('summonCloseBtn');
+const copySummonBtn = document.getElementById('copySummonBtn');
+const summonPromptText = document.getElementById('summonPromptText');
+
+if (summonBtn && summonDialog) {
+  summonBtn.addEventListener('click', () => {
+    if (typeof summonDialog.showModal === 'function') summonDialog.showModal();
+  });
+  summonCloseBtn?.addEventListener('click', () => summonDialog.close());
+  summonDialog.addEventListener('click', (e) => {
+    if (e.target === summonDialog) summonDialog.close();
+  });
+}
+
+if (copySummonBtn && summonPromptText) {
+  copySummonBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(summonPromptText.textContent || '');
+      copySummonBtn.textContent = '✓ 已複製提示詞！';
+      setTimeout(() => {
+        copySummonBtn.textContent = '複製召喚提示詞';
+      }, 2000);
+    } catch {
+      copySummonBtn.textContent = '複製失敗，請手動選取';
+    }
+  });
+}

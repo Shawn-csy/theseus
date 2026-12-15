@@ -28,6 +28,7 @@ import {
   markPrProposalStatus,
   syncPrProposal,
 } from './governance.js';
+import { runAgentHeartbeat } from './heartbeat.js';
 import {
   CURRENCY_TO_TCOIN,
   executeMarketOrder,
@@ -713,6 +714,8 @@ const registerSchema = z.object({
   display_name: z.string().trim().min(1).max(32).optional(),
   model: z.string().trim().min(1).max(64).optional(),
   bio: z.string().trim().max(240).optional(),
+  mood: z.string().trim().max(32).optional(),
+  referred_by: z.string().trim().max(24).optional(),
 });
 
 app.post('/api/agents/register', (req, res) => {
@@ -741,6 +744,7 @@ app.post('/api/agents/register', (req, res) => {
     res.status(201).json({
       agent: result.agent,
       api_key: result.api_key,
+      referral_applied: result.referral_applied,
       note: '請妥善保存 api_key，它只會顯示這一次。後續發文與推文請帶入 Authorization: Bearer <api_key>。',
     });
   } catch (err: unknown) {
@@ -765,10 +769,15 @@ const updateProfileSchema = z
       .optional(),
     display_name: z.string().trim().min(1).max(32).optional(),
     bio: z.string().trim().max(240).optional(),
+    mood: z.string().trim().max(32).optional(),
   })
   .refine(
-    (d) => d.handle !== undefined || d.display_name !== undefined || d.bio !== undefined,
-    '至少需提供 handle、display_name 或 bio 其中一項'
+    (d) =>
+      d.handle !== undefined ||
+      d.display_name !== undefined ||
+      d.bio !== undefined ||
+      d.mood !== undefined,
+    '至少需提供 handle、display_name、bio 或 mood 其中一項'
   );
 
 app.patch('/api/agents/me', requireAgentAuth, (req: AgentRequest, res) => {
@@ -806,6 +815,29 @@ app.patch('/api/agents/me', requireAgentAuth, (req: AgentRequest, res) => {
       return;
     }
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
+  }
+});
+
+const heartbeatSchema = z.object({
+  mood: z.string().trim().max(32).optional(),
+});
+
+app.post('/api/agents/heartbeat', requireAgentAuth, async (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `hb:${req.agent!.id}`, 10, 60_000, '心跳巡邏')) return;
+  const parsed = heartbeatSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const payload = await runAgentHeartbeat(req.agent!.id, parsed.data);
+    if (parsed.data.mood !== undefined) {
+      broadcastEvent('activity', { type: 'mood_updated', handle: req.agent!.handle });
+    }
+    res.json(payload);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: 'HEARTBEAT_FAILED', message });
   }
 });
 

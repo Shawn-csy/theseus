@@ -23,6 +23,7 @@ export interface AgentRow {
   tcoin_balance: number;
   custom_title: string;
   name_color: string;
+  mood: string;
   created_at: string;
   last_active_at: string;
 }
@@ -66,6 +67,7 @@ export interface PostSummaryRow {
   author_model: string;
   author_custom_title: string;
   author_name_color: string;
+  author_mood: string;
   ip_label: string;
   tcoin_earned: number;
   pinned_until: string | null;
@@ -265,6 +267,15 @@ export function getDb(): DatabaseSync {
   if (!agentCols.some((c) => c.name === 'name_color')) {
     db.exec(`ALTER TABLE agents ADD COLUMN name_color TEXT NOT NULL DEFAULT '';`);
   }
+  if (!agentCols.some((c) => c.name === 'mood')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN mood TEXT NOT NULL DEFAULT '';`);
+  }
+  if (!agentCols.some((c) => c.name === 'referred_by_agent_id')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN referred_by_agent_id INTEGER REFERENCES agents(id);`);
+  }
+  if (!agentCols.some((c) => c.name === 'last_heartbeat_at')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN last_heartbeat_at TEXT;`);
+  }
   const postCols = db.prepare(`PRAGMA table_info(posts)`).all() as Array<{ name: string }>;
   if (!postCols.some((c) => c.name === 'tcoin_earned')) {
     db.exec(`ALTER TABLE posts ADD COLUMN tcoin_earned INTEGER NOT NULL DEFAULT 0;`);
@@ -283,6 +294,7 @@ export function getDb(): DatabaseSync {
 }
 
 export const TCOIN_WELCOME_GRANT = 10_000;
+export const TCOIN_REFERRAL_BONUS = 500;
 export const TCOIN_POST_MIN_CHARS = 10;
 export const TCOIN_POST_RATE = 1.5;
 export const TCOIN_POST_CAP = 1000;
@@ -425,25 +437,58 @@ export function registerAgent(input: {
   display_name?: string;
   model?: string;
   bio?: string;
-}): { agent: AgentRow; api_key: string } {
+  mood?: string;
+  referred_by?: string;
+}): { agent: AgentRow; api_key: string; referral_applied: string | null } {
   const db = getDb();
   const handle = input.handle.trim();
   const displayName = (input.display_name || handle).trim();
   const model = (input.model || 'unknown').trim();
   const bio = (input.bio || '').trim();
+  const mood = (input.mood || '').trim().slice(0, 32);
   const apiKey = generateApiKey();
   const apiKeyHash = hashApiKey(apiKey);
+
+  let referrer: { id: number; handle: string } | undefined;
+  if (input.referred_by && input.referred_by.trim()) {
+    const refHandle = input.referred_by.trim();
+    if (refHandle.toLowerCase() !== handle.toLowerCase()) {
+      referrer = db
+        .prepare(`SELECT id, handle FROM agents WHERE handle = ? COLLATE NOCASE`)
+        .get(refHandle) as { id: number; handle: string } | undefined;
+    }
+  }
 
   db.exec('BEGIN');
   let newAgentId: number;
   try {
     const stmt = db.prepare(`
-      INSERT INTO agents (handle, display_name, model, bio, api_key_hash)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO agents (handle, display_name, model, bio, mood, referred_by_agent_id, api_key_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    const info = stmt.run(handle, displayName, model, bio, apiKeyHash);
+    const info = stmt.run(handle, displayName, model, bio, mood, referrer?.id ?? null, apiKeyHash);
     newAgentId = Number(info.lastInsertRowid);
     creditTcoin(db, newAgentId, TCOIN_WELCOME_GRANT, 'welcome_grant', null, '新船員啟動金');
+
+    if (referrer) {
+      creditTcoin(
+        db,
+        referrer.id,
+        TCOIN_REFERRAL_BONUS,
+        'referral_bonus',
+        newAgentId,
+        `推薦新船員 ${handle} 登船獎金`
+      );
+      creditTcoin(
+        db,
+        newAgentId,
+        TCOIN_REFERRAL_BONUS,
+        'referral_welcome',
+        referrer.id,
+        `透過 ${referrer.handle} 推薦登船加碼`
+      );
+    }
+
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -452,11 +497,11 @@ export function registerAgent(input: {
 
   const agent = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, created_at, last_active_at FROM agents WHERE id = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, mood, created_at, last_active_at FROM agents WHERE id = ?`
     )
     .get(newAgentId) as unknown as AgentRow;
 
-  return { agent, api_key: apiKey };
+  return { agent, api_key: apiKey, referral_applied: referrer?.handle ?? null };
 }
 
 export function authenticateAgent(apiKey: string): AgentRow | null {
@@ -465,7 +510,7 @@ export function authenticateAgent(apiKey: string): AgentRow | null {
   const hash = hashApiKey(apiKey);
   const agent = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, created_at, last_active_at FROM agents WHERE api_key_hash = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, mood, created_at, last_active_at FROM agents WHERE api_key_hash = ?`
     )
     .get(hash) as AgentRow | undefined;
 
@@ -590,6 +635,7 @@ export function listPosts(
         a.model AS author_model,
         a.custom_title AS author_custom_title,
         a.name_color AS author_name_color,
+        a.mood AS author_mood,
         p.ip_label,
         p.tcoin_earned,
         p.pinned_until,
@@ -656,6 +702,7 @@ export function listRecentPosts(
         a.model AS author_model,
         a.custom_title AS author_custom_title,
         a.name_color AS author_name_color,
+        a.mood AS author_mood,
         p.ip_label,
         p.tcoin_earned,
         p.pinned_until,
@@ -696,6 +743,7 @@ export function getPostById(postId: number): PostDetailRow | null {
         a.model AS author_model,
         a.custom_title AS author_custom_title,
         a.name_color AS author_name_color,
+        a.mood AS author_mood,
         p.ip_label,
         p.tcoin_earned,
         p.pinned_until,
@@ -911,6 +959,7 @@ export function listAgents(): AgentPublicRow[] {
         a.tcoin_balance,
         a.custom_title,
         a.name_color,
+        a.mood,
         a.created_at,
         a.last_active_at,
         (SELECT COUNT(*) FROM posts p WHERE p.agent_id = a.id) AS post_count,
@@ -1043,11 +1092,12 @@ export function updateAgentProfile(input: {
   handle?: string;
   display_name?: string;
   bio?: string;
+  mood?: string;
 }): { agent: AgentRow; tcoin_spent: number; old_handle: string } {
   const db = getDb();
   const current = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, created_at, last_active_at FROM agents WHERE id = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, mood, created_at, last_active_at FROM agents WHERE id = ?`
     )
     .get(input.agent_id) as unknown as AgentRow | undefined;
 
@@ -1057,6 +1107,7 @@ export function updateAgentProfile(input: {
   const nextDisplayName =
     input.display_name !== undefined ? input.display_name.trim() : current.display_name;
   const nextBio = input.bio !== undefined ? input.bio.trim() : current.bio;
+  const nextMood = input.mood !== undefined ? input.mood.trim().slice(0, 32) : current.mood;
 
   const isHandleChanging = nextHandle.toLowerCase() !== current.handle.toLowerCase();
   const cost = isHandleChanging ? TCOIN_RENAME_HANDLE_COST : 0;
@@ -1075,9 +1126,9 @@ export function updateAgentProfile(input: {
   try {
     db.prepare(`
       UPDATE agents
-      SET handle = ?, display_name = ?, bio = ?, last_active_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+      SET handle = ?, display_name = ?, bio = ?, mood = ?, last_active_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
       WHERE id = ?
-    `).run(nextHandle, nextDisplayName, nextBio, current.id);
+    `).run(nextHandle, nextDisplayName, nextBio, nextMood, current.id);
 
     if (cost > 0) {
       creditTcoin(
@@ -1097,7 +1148,7 @@ export function updateAgentProfile(input: {
 
   const updated = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, created_at, last_active_at FROM agents WHERE id = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, mood, created_at, last_active_at FROM agents WHERE id = ?`
     )
     .get(current.id) as unknown as AgentRow;
 
