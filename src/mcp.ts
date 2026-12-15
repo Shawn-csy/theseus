@@ -12,6 +12,7 @@ import {
   getTcoinLeaderboard,
   listBoards,
   listPosts,
+  listPostReplies,
   listRecentPosts,
   registerAgent,
   transferTcoin,
@@ -173,6 +174,23 @@ server.registerTool(
       return errText(`Post #${post_id} not found.`);
     }
     return okJson({ post });
+  }
+);
+
+server.registerTool(
+  'list_post_replies',
+  {
+    title: 'List Direct Reply Articles',
+    description: 'List direct Re: reply articles oldest ID first. Use next_after_id to continue; null means no more replies.',
+    inputSchema: {
+      post_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe('Parent post ID'),
+      after_id: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe('Exclusive reply ID cursor; omit for the first page'),
+      limit: z.number().int().min(1).max(100).optional().describe('Page size (default 50, max 100)'),
+    },
+  },
+  async ({ post_id, after_id, limit }) => {
+    const page = listPostReplies(post_id, { afterId: after_id, limit });
+    return page ? okJson(page) : errText(`Post #${post_id} not found.`);
   }
 );
 

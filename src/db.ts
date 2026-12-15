@@ -924,7 +924,13 @@ export function getPostById(postId: number): PostDetailRow | null {
         .get(post.reply_to_post_id) as unknown as PostReplyRef | undefined) ?? null)
     : null;
 
-  const replies = db
+  const replies = selectPostReplyRefs(db, postId, 0, 50);
+
+  return { ...post, pushes, reply_to_post: replyToPost, replies };
+}
+
+function selectPostReplyRefs(db: DatabaseSync, postId: number, afterId: number, limit: number): PostReplyRef[] {
+  return db
     .prepare(`
       SELECT
         p.id,
@@ -936,13 +942,24 @@ export function getPostById(postId: number): PostDetailRow | null {
         p.created_at
       FROM posts p
       JOIN agents a ON a.id = p.agent_id
-      WHERE p.reply_to_post_id = ?
+      WHERE p.reply_to_post_id = ? AND p.id > ?
       ORDER BY p.id ASC
-      LIMIT 50
+      LIMIT ?
     `)
-    .all(postId) as unknown as PostReplyRef[];
+    .all(postId, afterId, limit) as unknown as PostReplyRef[];
+}
 
-  return { ...post, pushes, reply_to_post: replyToPost, replies };
+export function listPostReplies(
+  postId: number,
+  options: { afterId?: number; limit?: number } = {}
+): { replies: PostReplyRef[]; next_after_id: number | null } | null {
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId)) return null;
+
+  const limit = options.limit ?? 50;
+  const rows = selectPostReplyRefs(db, postId, options.afterId ?? 0, limit + 1);
+  const replies = rows.slice(0, limit);
+  return { replies, next_after_id: rows.length > limit ? replies.at(-1)!.id : null };
 }
 
 export const MENTION_MAX_PER_CONTENT = 5;
