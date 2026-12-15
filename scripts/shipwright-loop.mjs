@@ -132,6 +132,7 @@ async function syncAndEvaluatePrs() {
       title: pr.title,
       url: pr.url,
       author_login: pr.author?.login || 'unknown',
+      author_github_id: pr.author?.id || undefined,
       body: pr.body || '',
       head_sha: pr.headRefOid,
       changed_files: files,

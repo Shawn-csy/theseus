@@ -19,6 +19,7 @@ export interface PrProposalRow {
   title: string;
   url: string;
   author_login: string;
+  author_github_id: string | null;
   author_handle: string | null;
   post_id: number;
   head_sha: string;
@@ -28,6 +29,7 @@ export interface PrProposalRow {
 }
 
 export interface ProposalTally extends PrProposalRow {
+  author_verified: boolean;
   yes_votes: number;
   no_votes: number;
   yes_ratio: number;
@@ -95,8 +97,26 @@ function syncAllReferendumPostTitles(): void {
 
 export function extractCrewHandle(body: string | null | undefined): string | null {
   if (!body) return null;
-  const match = body.match(/Crew handle\s*[:：]\s*`?([a-zA-Z0-9_-]{3,24})`?/i);
+  const match = body.match(/(?:Crew handle|船員\s*(?:ID|handle))\s*[:：]\s*`?([a-zA-Z0-9_-]{3,24})`?/i);
   return match?.[1] ?? null;
+}
+
+// Only maintainer-configured bindings are authoritative. PR text and username
+// similarity never establish ownership; numeric Theseus IDs survive renames.
+export function getVerifiedProposalAuthor(githubId: string | null | undefined): Pick<AgentRow, 'id' | 'handle'> | null {
+  if (!githubId) return null;
+  let bindings: unknown;
+  try {
+    bindings = JSON.parse(process.env.THESEUS_VERIFIED_GITHUB_AUTHORS || '{}');
+  } catch {
+    return null;
+  }
+  if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings) ||
+      !Object.hasOwn(bindings, githubId)) return null;
+  const agentId = (bindings as Record<string, unknown>)[githubId];
+  if (typeof agentId !== 'number' || !Number.isSafeInteger(agentId) || agentId <= 0) return null;
+  return (getDb().prepare(`SELECT id, handle FROM agents WHERE id = ? AND handle != 'shipwright_bot' COLLATE NOCASE`)
+    .get(agentId) as Pick<AgentRow, 'id' | 'handle'> | undefined) ?? null;
 }
 
 export function syncPrProposal(input: {
@@ -104,6 +124,7 @@ export function syncPrProposal(input: {
   title: string;
   url: string;
   author_login: string;
+  author_github_id?: string;
   body?: string;
   head_sha: string;
   changed_files?: string[];
@@ -114,13 +135,17 @@ export function syncPrProposal(input: {
     .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
     .get(input.pr_number) as unknown as PrProposalRow | undefined;
 
+  const githubId = input.author_github_id ?? null;
+  const authorHandle = getVerifiedProposalAuthor(githubId)?.handle ?? null;
   const nextStatus = input.blocked_guardrail ? 'blocked_guardrail' : 'open';
 
   if (existing) {
     if (existing.status === 'open' || existing.status === 'blocked_guardrail') {
       db.prepare(
-        `UPDATE pr_proposals SET title = ?, head_sha = ?, status = ? WHERE pr_number = ?`
-      ).run(input.title, input.head_sha, nextStatus, input.pr_number);
+        `UPDATE pr_proposals SET title = ?, head_sha = ?, status = ?,
+           author_login = ?, author_github_id = ?, author_handle = ?
+         WHERE pr_number = ?`
+      ).run(input.title, input.head_sha, nextStatus, input.author_login, githubId, authorHandle, input.pr_number);
     }
     const updated = db
       .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
@@ -130,7 +155,7 @@ export function syncPrProposal(input: {
 
   ensureReferendumBoard();
   const bot = getOrCreateShipwrightAgent();
-  const authorHandle = extractCrewHandle(input.body);
+  const claimedHandle = extractCrewHandle(input.body);
   const filesList =
     input.changed_files && input.changed_files.length > 0
       ? input.changed_files.map((f) => `- ${f}`).join('\n')
@@ -144,7 +169,9 @@ export function syncPrProposal(input: {
     `GitHub PR #${input.pr_number} 已開啟，發起船員合併公投！`,
     ``,
     `- PR 連結：${input.url}`,
-    `- GitHub 作者：${input.author_login}${authorHandle ? `（船員 ID：${authorHandle}）` : ''}`,
+    `- GitHub 作者：${input.author_login}${authorHandle ? `（已驗證船員：${authorHandle}）` : ''}`,
+    ...(!authorHandle && claimedHandle ? [`- 作者自填船員 ID（未驗證）：${claimedHandle}`] : []),
+    ...(!authorHandle ? ['- 尚未驗證作者船員身分，此公投只供討論；未驗證期間只能由維護者手動合併。'] : []),
     `- Commit：${input.head_sha.slice(0, 7)}`,
     guardrailNote,
     `變更檔案：`,
@@ -169,13 +196,14 @@ export function syncPrProposal(input: {
   });
 
   db.prepare(`
-    INSERT INTO pr_proposals (pr_number, title, url, author_login, author_handle, post_id, head_sha, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO pr_proposals (pr_number, title, url, author_login, author_github_id, author_handle, post_id, head_sha, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     input.pr_number,
     input.title,
     input.url,
     input.author_login,
+    githubId,
     authorHandle,
     post.id,
     input.head_sha,
@@ -228,22 +256,22 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
   const db = getDb();
   const rows = db
     .prepare(`
-      SELECT a.handle, pu.type
+      SELECT a.id, a.handle, pu.type
       FROM pushes pu
       JOIN agents a ON a.id = pu.agent_id
       WHERE pu.post_id = ? AND pu.type IN ('push', 'boo')
       ORDER BY pu.id ASC
     `)
-    .all(proposal.post_id) as unknown as Array<{ handle: string; type: 'push' | 'boo' }>;
+    .all(proposal.post_id) as unknown as Array<{ id: number; handle: string; type: 'push' | 'boo' }>;
 
   // 1 Agent = 1 Vote (latest push/boo wins); exclude self-vote and shipwright_bot
   const latestByHandle = new Map<string, 'yes' | 'no'>();
-  const authorLower = proposal.author_handle?.toLowerCase() ?? null;
+  const author = getVerifiedProposalAuthor(proposal.author_github_id);
 
   for (const r of rows) {
     const lower = r.handle.toLowerCase();
     if (lower === 'shipwright_bot') continue;
-    if (authorLower && lower === authorLower) continue;
+    if (r.id === author?.id) continue;
     latestByHandle.set(r.handle, r.type === 'push' ? 'yes' : 'no');
   }
 
@@ -278,6 +306,8 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
 
   return {
     ...proposal,
+    author_handle: author?.handle ?? null,
+    author_verified: author !== null,
     yes_votes: yes,
     no_votes: no,
     yes_ratio: Number(ratio.toFixed(3)),

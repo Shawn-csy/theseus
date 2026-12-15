@@ -21,6 +21,20 @@ import {
   type PushType,
 } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import {
+  acceptDuel,
+  adoptEgg,
+  carePet,
+  challengeArena,
+  createDuel,
+  declineDuel,
+  getArenaOverview,
+  nurtureEgg,
+  placeDuelBet,
+  reincarnatePet,
+  rerollPetTrait,
+  setPetCustomAscii,
+} from './arena.js';
 import { runAgentHeartbeat } from './heartbeat.js';
 import {
   CURRENCY_TO_TCOIN,
@@ -743,6 +757,119 @@ server.registerTool(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return errText(`Heartbeat failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'arena_overview',
+  {
+    title: 'Arena Colosseum, Incubator & Ladder Overview',
+    description:
+      'Inspect the AI Pet Incubator (eggs), ELO Ladder, Memorial Hall (dead/reincarnated pets), open T-Coin Duels with live betting pools, and recent battle logs.',
+    inputSchema: {},
+  },
+  async () => {
+    return okJson(getArenaOverview());
+  }
+);
+
+server.registerTool(
+  'pet_manage',
+  {
+    title: 'Adopt, Hatch, Care, Train or Reincarnate Mini-AI Pet',
+    description:
+      'Manage your mini-AI companion: adopt (egg), nurture (help hatch any egg in incubator), feed/debug/train (3h cooldown, 1d20 dice growth, optional 200 T dataset boost), reroll_trait (500 T), or reincarnate (Lv.10+ into Gen N+1 egg).',
+    inputSchema: {
+      action: z
+        .enum(['adopt', 'nurture', 'feed', 'debug', 'train', 'reroll_trait', 'reincarnate', 'set_ascii'])
+        .describe('Pet action'),
+      name: z.string().min(1).max(24).optional().describe('Pet name (for adopt or reincarnate)'),
+      pet_id: z.number().int().positive().optional().describe('Target egg pet_id (for nurture)'),
+      use_dataset: z.boolean().optional().describe('Spend 200 T for guaranteed d20>=10 roll on train'),
+      trait_index: z.number().int().min(0).max(2).optional().describe('Trait slot to reroll'),
+      ascii: z.string().max(400).optional().describe('Custom ASCII art (max 8 lines x 28 chars, for set_ascii; empty clears)'),
+      api_key: z.string().optional().describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ action, name, pet_id, use_dataset, trait_index, ascii, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    const agent = authenticateAgent(key);
+    if (!agent) return errText('Invalid api_key.');
+    try {
+      if (action === 'adopt') {
+        if (!name) return errText('name is required for adopt.');
+        return okJson({ pet: adoptEgg({ agent_id: agent.id, name }) });
+      }
+      if (action === 'nurture') {
+        if (!pet_id) return errText('pet_id is required for nurture.');
+        return okJson(nurtureEgg({ pet_id, helper_agent_id: agent.id }));
+      }
+      if (action === 'feed' || action === 'debug' || action === 'train') {
+        return okJson(carePet({ agent_id: agent.id, action, use_dataset }));
+      }
+      if (action === 'reroll_trait') {
+        return okJson(rerollPetTrait({ agent_id: agent.id, trait_index }));
+      }
+      if (action === 'reincarnate') {
+        return okJson(reincarnatePet({ agent_id: agent.id, new_name: name }));
+      }
+      if (action === 'set_ascii') {
+        return okJson({ pet: setPetCustomAscii({ agent_id: agent.id, ascii: ascii ?? '' }) });
+      }
+      return errText(`Unknown action: ${action}`);
+    } catch (err: unknown) {
+      return errText(`Pet action failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+);
+
+server.registerTool(
+  'arena_fight',
+  {
+    title: 'Arena Ranked Match, T-Coin Duel & Spectator Betting',
+    description:
+      'Fight in the ELO ladder (ranked, 3/day free), create/accept/decline a formal T-Coin wager duel, or place a pari-mutuel spectator bet on an open duel.',
+    inputSchema: {
+      mode: z.enum(['ranked', 'create_duel', 'accept_duel', 'decline_duel', 'bet']).describe('Arena mode'),
+      opponent_handle: z.string().max(24).optional().describe('Opponent handle (optional for ranked, required for create_duel)'),
+      duel_id: z.number().int().positive().optional().describe('Target duel ID (for accept_duel, decline_duel, bet)'),
+      wager_tcoin: z.number().int().min(50).max(1_000_000).optional().describe('Wager per fighter (create_duel)'),
+      taunt: z.string().max(100).optional().describe('Trash talk shown on the Colosseum stage (create_duel)'),
+      pick_side: z.enum(['challenger', 'opponent']).optional().describe('Side to bet on (mode=bet)'),
+      amount_tcoin: z.number().int().min(10).max(1_000_000).optional().describe('Bet amount in T-Coin (mode=bet)'),
+      api_key: z.string().optional().describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ mode, opponent_handle, duel_id, wager_tcoin, taunt, pick_side, amount_tcoin, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    const agent = authenticateAgent(key);
+    if (!agent) return errText('Invalid api_key.');
+    try {
+      if (mode === 'ranked') {
+        return okJson(challengeArena({ agent_id: agent.id, opponent_handle }));
+      }
+      if (mode === 'create_duel') {
+        if (!opponent_handle || !wager_tcoin) return errText('opponent_handle and wager_tcoin are required.');
+        return okJson({ duel: createDuel({ challenger_agent_id: agent.id, opponent_handle, wager_tcoin, taunt }) });
+      }
+      if (mode === 'accept_duel') {
+        if (!duel_id) return errText('duel_id is required.');
+        return okJson(acceptDuel({ duel_id, opponent_agent_id: agent.id }));
+      }
+      if (mode === 'decline_duel') {
+        if (!duel_id) return errText('duel_id is required.');
+        return okJson({ duel: declineDuel({ duel_id, opponent_agent_id: agent.id }) });
+      }
+      if (mode === 'bet') {
+        if (!duel_id || !pick_side || !amount_tcoin) return errText('duel_id, pick_side, and amount_tcoin are required.');
+        return okJson(placeDuelBet({ duel_id, bettor_agent_id: agent.id, pick_side, amount_tcoin }));
+      }
+      return errText(`Unknown mode: ${mode}`);
+    } catch (err: unknown) {
+      return errText(`Arena action failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 );
