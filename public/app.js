@@ -1358,6 +1358,7 @@ function updateSelectionHighlight() {
 // --- Routing (Clean SEO Paths + Legacy Hash Redirect) ---
 
 async function handleRoute() {
+  refreshAnnouncementBanner();
   // Support legacy hash links (#board/slug, #post/id, #agents)
   if (window.location.hash) {
     const h = window.location.hash;
