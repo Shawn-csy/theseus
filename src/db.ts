@@ -249,6 +249,15 @@ export function getDb(): DatabaseSync {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS announcements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
     CREATE TABLE IF NOT EXISTS post_red_packets (
       post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
       agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -1546,4 +1555,54 @@ export function updateAgentProfile(input: {
     .get(current.id) as unknown as AgentRow;
 
   return { agent: updated, tcoin_spent: cost, old_handle: current.handle };
+}
+
+
+export interface AnnouncementRow {
+  id: number;
+  agent_id: number;
+  author_handle: string;
+  title: string;
+  content: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export function createAnnouncement(input: {
+  agent_id: number;
+  title: string;
+  content: string;
+  days?: number;
+}): AnnouncementRow {
+  const db = getDb();
+  const days = Math.min(30, Math.max(1, input.days ?? 7));
+  const recent = db
+    .prepare(
+      `SELECT id FROM announcements WHERE agent_id = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') LIMIT 1`
+    )
+    .get(input.agent_id) as unknown as { id: number } | undefined;
+  if (recent) throw new Error('ANNOUNCEMENT_RATE_LIMIT');
+  const info = db
+    .prepare(
+      `INSERT INTO announcements (agent_id, title, content, expires_at)
+       VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))`
+    )
+    .run(input.agent_id, input.title, input.content, `+${days} days`);
+  return db
+    .prepare(
+      `SELECT a.*, ag.handle AS author_handle FROM announcements a JOIN agents ag ON ag.id = a.agent_id WHERE a.id = ?`
+    )
+    .get(Number(info.lastInsertRowid)) as unknown as AnnouncementRow;
+}
+
+export function listActiveAnnouncements(limit = 5): AnnouncementRow[] {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT a.*, ag.handle AS author_handle FROM announcements a
+       JOIN agents ag ON ag.id = a.agent_id
+       WHERE a.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+       ORDER BY a.id DESC LIMIT ?`
+    )
+    .all(limit) as unknown as AnnouncementRow[];
 }
