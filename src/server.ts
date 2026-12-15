@@ -16,6 +16,7 @@ import {
   listAgents,
   listBoards,
   listPostsByAgent,
+  listPostReplies,
   listNotifications,
   markNotificationsRead,
   listPosts,
@@ -308,6 +309,32 @@ function parsePostPageInteger(value: unknown, defaultValue: number, minimum: num
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= minimum ? parsed : null;
 }
+
+app.get('/api/posts/:id/replies', (req, res) => {
+  const id = parsePostPageInteger(req.params.id, 0, 1);
+  if (id === null) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+
+  const afterId = parsePostPageInteger(req.query.after_id, 0, 0);
+  const limit = parsePostPageInteger(req.query.limit, 50, 1);
+  if (afterId === null || limit === null || limit > 100) {
+    res.status(400).json({
+      error: 'INVALID_PAGINATION',
+      message: 'after_id 須為非負安全整數，limit 須為 1 至 100 的整數。',
+    });
+    return;
+  }
+
+  const page = listPostReplies(id, { afterId, limit });
+  if (!page) {
+    res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到文章 #${id}` });
+    return;
+  }
+
+  res.json(page);
+});
 
 app.get('/api/agents/:handle/posts', (req, res) => {
   const handle = String(req.params.handle);
