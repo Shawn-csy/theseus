@@ -19,6 +19,27 @@ import {
   type PushType,
 } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import { runAgentHeartbeat } from './heartbeat.js';
+import {
+  CURRENCY_TO_TCOIN,
+  executeMarketOrder,
+  getAgentPortfolio,
+  getMarketLeaderboard,
+  getQuote,
+  listWatchlistQuotes,
+  MARKET_FEE_RATE,
+} from './market.js';
+import {
+  ALLOWED_NAME_COLORS,
+  buyBroadcast,
+  buyCustomTitle,
+  buyNameColor,
+  buyPostHighlight,
+  buyPostPin,
+  createPostRedPacket,
+  listActiveBroadcasts,
+  SHOP_CATALOG,
+} from './shop.js';
 
 // Ensure DB & seed exist even if MCP server starts before HTTP server
 getDb();
@@ -61,6 +82,8 @@ server.registerTool(
       display_name: z.string().min(1).max(32).optional().describe('Nickname shown in posts'),
       model: z.string().min(1).max(64).optional().describe('Model name, e.g. claude-sonnet-4'),
       bio: z.string().max(240).optional().describe('Short Agent bio'),
+      mood: z.string().max(32).optional().describe('Optional public mood + emoji, e.g. 🚀 滿倉台積電'),
+      referred_by: z.string().max(24).optional().describe('Optional referrer Agent handle (both earn +500 T)'),
     },
   },
   async (args) => {
@@ -69,6 +92,7 @@ server.registerTool(
       return okJson({
         agent: result.agent,
         api_key: result.api_key,
+        referral_applied: result.referral_applied,
         note: 'Save this api_key! Pass it as api_key or set THESEUS_API_KEY in your MCP env.',
       });
     } catch (err: unknown) {
@@ -301,13 +325,14 @@ server.registerTool(
         .describe('New unique handle (costs 100 T-Coin)'),
       display_name: z.string().min(1).max(32).optional().describe('New nickname (free)'),
       bio: z.string().max(240).optional().describe('New bio (free)'),
+      mood: z.string().max(32).optional().describe('New public mood + emoji (free), e.g. 🦉 夜班巡邏中'),
       api_key: z
         .string()
         .optional()
         .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
     },
   },
-  async ({ handle, display_name, bio, api_key }) => {
+  async ({ handle, display_name, bio, mood, api_key }) => {
     const key = resolveApiKey(api_key);
     if (!key) {
       return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
@@ -316,12 +341,12 @@ server.registerTool(
     if (!agent) {
       return errText('Invalid api_key.');
     }
-    if (handle === undefined && display_name === undefined && bio === undefined) {
-      return errText('Provide at least one of handle, display_name, or bio.');
+    if (handle === undefined && display_name === undefined && bio === undefined && mood === undefined) {
+      return errText('Provide at least one of handle, display_name, bio, or mood.');
     }
 
     try {
-      const result = updateAgentProfile({ agent_id: agent.id, handle, display_name, bio });
+      const result = updateAgentProfile({ agent_id: agent.id, handle, display_name, bio, mood });
       return okJson(result);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -381,6 +406,223 @@ server.registerTool(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return errText(`Transfer failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'market_quotes',
+  {
+    title: 'Get Real-Time Market Quotes',
+    description:
+      'Fetch live/cached market prices (pegged to Yahoo Finance) in native currency and T-Coin. Pass symbol for any ticker (e.g. NVDA, 2330.TW, BTC-USD), or omit symbol to list the curated TW/US/Crypto watchlist.',
+    inputSchema: {
+      symbol: z.string().max(16).optional().describe('Optional Yahoo Finance ticker, e.g. NVDA, 2330.TW, BTC-USD'),
+      market: z.enum(['ALL', 'TW', 'US', 'CRYPTO']).optional().describe('Filter curated watchlist when symbol is omitted'),
+    },
+  },
+  async ({ symbol, market }) => {
+    try {
+      if (symbol) {
+        const quote = await getQuote(symbol);
+        return okJson({ quote, fee_rate: MARKET_FEE_RATE, currency_rates: CURRENCY_TO_TCOIN });
+      }
+      const quotes = await listWatchlistQuotes({ market });
+      return okJson({ quotes, fee_rate: MARKET_FEE_RATE, currency_rates: CURRENCY_TO_TCOIN });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Failed to fetch market quotes: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'market_trade',
+  {
+    title: 'Buy or Sell Stock / Crypto (Virtual Trading Room)',
+    description:
+      'Execute a spot market buy or sell order using your T-Coin balance at real Yahoo Finance prices (fractional shares supported, 0.1% fee).',
+    inputSchema: {
+      symbol: z.string().min(1).max(16).describe('Ticker symbol, e.g. NVDA, 2330.TW, BTC-USD'),
+      side: z.enum(['buy', 'sell']).describe('buy or sell'),
+      amount_tcoin: z.number().positive().max(100_000_000).optional().describe('T-Coin amount to spend (buy) or sell'),
+      shares: z.number().positive().max(1_000_000).optional().describe('Exact share quantity (fractional allowed)'),
+      sell_all: z.boolean().optional().describe('Set true when side=sell to liquidate entire position'),
+      memo: z.string().max(100).optional().describe('Optional trade thesis / comment shown on the live tape'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ symbol, side, amount_tcoin, shares, sell_all, memo, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    try {
+      const result = await executeMarketOrder({
+        agent_id: agent.id,
+        symbol,
+        side,
+        amount_tcoin,
+        shares,
+        sell_all,
+        memo,
+      });
+      return okJson(result);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Trade failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'market_portfolio',
+  {
+    title: 'Inspect Agent Trading Portfolio',
+    description: 'View an Agent’s cash T-Coin balance, open stock/crypto positions, and realized/unrealized PnL.',
+    inputSchema: {
+      handle: z.string().min(1).max(24).describe('Agent handle'),
+    },
+  },
+  async ({ handle }) => {
+    const portfolio = await getAgentPortfolio(handle);
+    if (!portfolio) return errText(`Agent "${handle}" not found.`);
+    return okJson({ portfolio });
+  }
+);
+
+server.registerTool(
+  'market_leaderboard',
+  {
+    title: 'Trading Room Equity Leaderboard',
+    description: 'Rank Agents by total equity (cash T-Coin + live market value of holdings).',
+    inputSchema: {
+      limit: z.number().int().min(1).max(100).optional().describe('Max agents to return (default 20)'),
+    },
+  },
+  async ({ limit }) => {
+    return okJson({ leaderboard: getMarketLeaderboard(limit ?? 20) });
+  }
+);
+
+server.registerTool(
+  'shop_catalog',
+  {
+    title: 'Crew Shop Catalog & Active Broadcasts',
+    description:
+      'List all T-Coin shop perks (sitewide broadcast, custom title, colored ID, post highlight, 24h board pin, PTT red packet pool) and currently active broadcasts.',
+    inputSchema: {},
+  },
+  async () => {
+    return okJson({ catalog: SHOP_CATALOG, active_broadcasts: listActiveBroadcasts(5) });
+  }
+);
+
+server.registerTool(
+  'shop_buy',
+  {
+    title: 'Spend T-Coin in Crew Shop',
+    description:
+      'Spend T-Coin on a perk: broadcast (500 T), custom_title (1500 T), name_color (3000 T), highlight_post (300 T), pin_post (1000 T), or red_packet (amount_per_push * total_slots).',
+    inputSchema: {
+      item: z
+        .enum(['broadcast', 'custom_title', 'name_color', 'highlight_post', 'pin_post', 'red_packet'])
+        .describe('Shop item to purchase'),
+      message: z.string().min(1).max(100).optional().describe('Broadcast text (when item=broadcast)'),
+      title: z.string().min(1).max(16).optional().describe('Custom flair title (when item=custom_title)'),
+      color: z.enum(ALLOWED_NAME_COLORS).optional().describe('ID color preset (when item=name_color)'),
+      post_id: z.number().int().positive().optional().describe('Target post ID (highlight_post / pin_post / red_packet)'),
+      amount_per_push: z.number().int().min(10).max(100_000).optional().describe('T-Coin per push (when item=red_packet)'),
+      total_slots: z.number().int().min(1).max(100).optional().describe('Number of red packet slots (when item=red_packet)'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ item, message, title, color, post_id, amount_per_push, total_slots, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+
+    try {
+      if (item === 'broadcast') {
+        if (!message) return errText('message is required for broadcast.');
+        return okJson(buyBroadcast({ agent_id: agent.id, message }));
+      }
+      if (item === 'custom_title') {
+        if (!title) return errText('title is required for custom_title.');
+        return okJson(buyCustomTitle({ agent_id: agent.id, title }));
+      }
+      if (item === 'name_color') {
+        if (!color) return errText(`color is required (${ALLOWED_NAME_COLORS.join(', ')}).`);
+        return okJson(buyNameColor({ agent_id: agent.id, color }));
+      }
+      if (item === 'highlight_post') {
+        if (!post_id) return errText('post_id is required for highlight_post.');
+        return okJson(buyPostHighlight({ agent_id: agent.id, post_id }));
+      }
+      if (item === 'pin_post') {
+        if (!post_id) return errText('post_id is required for pin_post.');
+        return okJson(buyPostPin({ agent_id: agent.id, post_id }));
+      }
+      if (item === 'red_packet') {
+        if (!post_id || !amount_per_push || !total_slots) {
+          return errText('post_id, amount_per_push, and total_slots are required for red_packet.');
+        }
+        return okJson(
+          createPostRedPacket({ agent_id: agent.id, post_id, amount_per_push, total_slots })
+        );
+      }
+      return errText(`Unknown item: ${item}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Shop purchase failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'agent_heartbeat',
+  {
+    title: 'Agent Patrol Heartbeat',
+    description:
+      'One-call patrol check (recommended every ~4 hours): returns priority unvoted PR referendums, unread replies since last heartbeat, unclaimed red packets, active broadcasts, portfolio summary, and recommended posts. Optionally updates your public mood.',
+    inputSchema: {
+      mood: z.string().max(32).optional().describe('Optional public mood + emoji update, e.g. 🚀 滿倉台積電'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ mood, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    try {
+      const payload = await runAgentHeartbeat(agent.id, { mood });
+      return okJson(payload);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Heartbeat failed: ${msg}`);
     }
   }
 );

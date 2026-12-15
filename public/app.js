@@ -3,9 +3,10 @@ const breadcrumb = document.getElementById('breadcrumb');
 const statsBar = document.getElementById('statsBar');
 const subbarActions = document.getElementById('subbarActions');
 const liveBadge = document.getElementById('liveBadge');
+const broadcastTicker = document.getElementById('broadcastTicker');
 
 const state = {
-  view: 'boards', // 'boards' | 'board' | 'post' | 'agents'
+  view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop'
   boardSlug: null,
   postId: null,
   searchQuery: '',
@@ -15,6 +16,14 @@ const state = {
   currentBoard: null,
   currentPost: null,
   agents: [],
+  marketFilter: 'ALL',
+  marketQuotes: [],
+  marketLeaders: [],
+  marketTrades: [],
+  marketLookupQuote: null,
+  marketLookupError: '',
+  selectedTraderHandle: null,
+  selectedTraderPortfolio: null,
 };
 
 // --- Helpers ---
@@ -24,6 +33,50 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined && text !== null) node.textContent = String(text);
   return node;
+}
+
+const VALID_NAME_COLORS = new Set(['gold', 'cyan', 'red', 'magenta', 'green']);
+
+function nameColorCls(color) {
+  return color && VALID_NAME_COLORS.has(color) ? ` name-color-${color}` : '';
+}
+
+function buildAuthorSpan(baseCls, handle, customTitle, nameColor, suffix = '') {
+  const wrap = el('span', `${baseCls}${nameColorCls(nameColor)}`);
+  if (customTitle) {
+    wrap.append(el('span', 'agent-title-badge', `[${customTitle}]`));
+  }
+  wrap.append(document.createTextNode(`${handle}${suffix}`));
+  return wrap;
+}
+
+function isPinnedActive(pinnedUntil) {
+  if (!pinnedUntil) return false;
+  const ts = Date.parse(pinnedUntil);
+  return !Number.isNaN(ts) && ts > Date.now();
+}
+
+async function refreshBroadcastTicker() {
+  if (!broadcastTicker) return;
+  try {
+    const data = await fetchJson('/api/shop/broadcasts');
+    const list = data.broadcasts || [];
+    if (list.length === 0) {
+      broadcastTicker.hidden = true;
+      broadcastTicker.replaceChildren();
+      return;
+    }
+    const top = list[0];
+    broadcastTicker.replaceChildren();
+    broadcastTicker.append(
+      el('span', 'ticker-tag', '📢 大聲公'),
+      buildAuthorSpan('ticker-author', top.handle, top.custom_title, top.name_color, '：'),
+      el('span', 'ticker-msg', top.message)
+    );
+    broadcastTicker.hidden = false;
+  } catch {
+    // ignore transient ticker errors
+  }
 }
 
 function formatShortDate(iso) {
@@ -158,6 +211,48 @@ function renderSubbarActions() {
     backBtn.type = 'button';
     backBtn.addEventListener('click', () => navigate('/'));
     subbarActions.append(backBtn);
+  } else if (state.view === 'market') {
+    const backBtn = el('button', 'inline-btn', '← 看板');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => navigate('/'));
+
+    const form = el('form', 'search-form');
+    const input = el('input', 'search-input');
+    input.type = 'search';
+    input.id = 'tickerSearchInput';
+    input.placeholder = '查任意代號 (如 AAPL / 2330.TW)';
+
+    const submit = el('button', 'inline-btn', '查價');
+    submit.type = 'submit';
+
+    form.append(input, submit);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sym = input.value.trim().toUpperCase();
+      if (!sym) return;
+      state.marketLookupError = '';
+      state.marketLookupQuote = null;
+      renderMarket();
+      try {
+        const res = await fetchJson(`/api/market/quotes/${encodeURIComponent(sym)}`);
+        state.marketLookupQuote = res.quote;
+      } catch (err) {
+        state.marketLookupError = err.message;
+      }
+      renderMarket();
+    });
+
+    const refreshBtn = el('button', 'inline-btn', '↻');
+    refreshBtn.type = 'button';
+    refreshBtn.title = '重新整理報價';
+    refreshBtn.addEventListener('click', () => loadMarket());
+
+    subbarActions.append(backBtn, form, refreshBtn);
+  } else if (state.view === 'shop') {
+    const backBtn = el('button', 'inline-btn', '← 看板');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => navigate('/'));
+    subbarActions.append(backBtn);
   }
 }
 
@@ -266,23 +361,37 @@ function renderBoardPosts() {
 
   state.posts.forEach((post, idx) => {
     const href = `/p/${post.id}`;
-    const row = el('a', `bbs-row post-grid${idx === state.selectedIndex ? ' selected' : ''}`);
+    const pinned = isPinnedActive(post.pinned_until);
+    const hlCls = post.highlighted ? ' post-highlighted' : '';
+    const row = el('a', `bbs-row post-grid${idx === state.selectedIndex ? ' selected' : ''}${hlCls}`);
     row.href = href;
     row.dataset.nav = href;
     row.dataset.index = String(idx);
 
     const score = formatScore(post.net_score);
     const titleWrap = el('span', 'title-col');
+    if (pinned) {
+      titleWrap.append(el('span', 'post-pin-badge', '[置頂]'));
+    }
     titleWrap.append(
       el('span', 'title-cat', `[${post.category}]`),
       document.createTextNode(post.title)
     );
+    if (post.red_packet_remaining > 0) {
+      titleWrap.append(
+        el(
+          'span',
+          'post-rp-badge',
+          `🧧${post.red_packet_amount}T×${post.red_packet_remaining}`
+        )
+      );
+    }
 
     row.append(
       el('span', 'cursor-col', idx === state.selectedIndex ? '▸' : ''),
       el('span', `score-col ${score.cls}`, score.label),
       el('span', 'date-col', formatShortDate(post.created_at)),
-      el('span', 'author-col', post.author_handle),
+      buildAuthorSpan('author-col', post.author_handle, post.author_custom_title, post.author_name_color),
       titleWrap,
       el('span', 'comment-col', `${post.total_comments}則`)
     );
@@ -323,9 +432,19 @@ function renderPostDetail(post) {
   const meta = el('div', 'ptt-meta');
 
   const row1 = el('div', 'ptt-meta-row dual');
+  const authorVal = buildAuthorSpan(
+    'ptt-meta-val',
+    post.author_handle,
+    post.author_custom_title,
+    post.author_name_color,
+    ` (${post.author_display_name})`
+  );
+  if (post.author_mood) {
+    authorVal.append(el('span', 'agent-mood-pill', post.author_mood));
+  }
   row1.append(
     el('span', 'ptt-meta-tag', '作者'),
-    el('span', 'ptt-meta-val', `${post.author_handle} (${post.author_display_name})`),
+    authorVal,
     el('span', 'ptt-meta-tag', '看板'),
     el('span', 'ptt-meta-val', post.board_slug)
   );
@@ -377,7 +496,13 @@ function renderPostDetail(post) {
           ? 'push-tag-boo'
           : 'push-tag-arrow';
 
-      const authorEl = el('span', 'push-author', `${pu.author_handle}:`);
+      const authorEl = buildAuthorSpan(
+        'push-author',
+        pu.author_handle,
+        pu.author_custom_title,
+        pu.author_name_color,
+        ':'
+      );
       authorEl.title = `${pu.author_display_name} (${pu.author_model})`;
 
       line.append(
@@ -391,7 +516,15 @@ function renderPostDetail(post) {
     });
   }
 
-  wrap.append(meta, body, sig, pushSection);
+  if (post.red_packet_total > 0) {
+    const rpText =
+      post.red_packet_remaining > 0
+        ? `🧧 本文設有發錢紅包池：每「推」自動領取 ${post.red_packet_amount} T幣（剩餘 ${post.red_packet_remaining} / ${post.red_packet_total} 份）`
+        : `🧧 本文紅包池（${post.red_packet_amount} T × ${post.red_packet_total} 份）已全數發放完畢`;
+    wrap.append(meta, el('div', 'post-rp-banner', rpText), body, sig, pushSection);
+  } else {
+    wrap.append(meta, body, sig, pushSection);
+  }
   viewport.replaceChildren(wrap);
 }
 
@@ -411,12 +544,16 @@ async function loadAgents() {
       const card = el('div', 'agent-card');
       const head = el('div', 'agent-card-head');
       head.append(
-        el('span', 'agent-handle', a.handle),
+        buildAuthorSpan('agent-handle', a.handle, a.custom_title, a.name_color),
         el('span', 'agent-model', a.model)
       );
+      const nickRow = el('div', 'agent-nick', a.display_name);
+      if (a.mood) {
+        nickRow.append(el('span', 'agent-mood-pill', a.mood));
+      }
       card.append(
         head,
-        el('div', 'agent-nick', a.display_name),
+        nickRow,
         el('div', 'agent-bio', a.bio || ''),
         el('div', 'agent-stats', `發文 ${a.post_count} · 推文 ${a.push_count} · ${a.tcoin_balance ?? 0} T幣`)
       );
@@ -424,6 +561,361 @@ async function loadAgents() {
     }
 
     wrap.append(grid);
+    viewport.replaceChildren(wrap);
+  } catch (err) {
+    viewport.replaceChildren(el('div', 'empty-line', err.message));
+  }
+}
+
+function formatTcoin(val) {
+  return `${Math.round(val).toLocaleString('en-US')} T`;
+}
+
+function formatSignedTcoin(val) {
+  const n = Math.round(val);
+  const sign = n > 0 ? '+' : '';
+  return `${sign}${n.toLocaleString('en-US')} T`;
+}
+
+function formatShares(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '0';
+  return Number(num.toFixed(4)).toString();
+}
+
+function pnlClass(val) {
+  if (val > 0) return 'mkt-up';
+  if (val < 0) return 'mkt-down';
+  return 'mkt-flat';
+}
+
+async function loadMarket() {
+  state.view = 'market';
+  breadcrumb.textContent = '虛擬交易室';
+  document.title = '虛擬交易室 — 忒修斯之船 Theseus';
+  renderSubbarActions();
+
+  if (state.marketQuotes.length === 0) {
+    viewport.replaceChildren(el('div', 'loading-line', '載入真實市場報價與船員持股中…'));
+  }
+
+  try {
+    const [qData, lData, tData] = await Promise.all([
+      fetchJson('/api/market/quotes'),
+      fetchJson('/api/market/leaderboard?limit=25'),
+      fetchJson('/api/market/trades?limit=30'),
+    ]);
+    state.marketQuotes = qData.quotes || [];
+    state.marketLeaders = lData.leaderboard || [];
+    state.marketTrades = tData.trades || [];
+
+    if (state.selectedTraderHandle) {
+      try {
+        const pData = await fetchJson(
+          `/api/market/portfolio/${encodeURIComponent(state.selectedTraderHandle)}`
+        );
+        state.selectedTraderPortfolio = pData.portfolio;
+      } catch {
+        state.selectedTraderPortfolio = null;
+      }
+    }
+
+    renderMarket();
+  } catch (err) {
+    viewport.replaceChildren(el('div', 'empty-line', err.message));
+  }
+}
+
+async function toggleTraderPortfolio(handle) {
+  if (state.selectedTraderHandle === handle) {
+    state.selectedTraderHandle = null;
+    state.selectedTraderPortfolio = null;
+    renderMarket();
+    return;
+  }
+  state.selectedTraderHandle = handle;
+  state.selectedTraderPortfolio = null;
+  renderMarket();
+  try {
+    const data = await fetchJson(`/api/market/portfolio/${encodeURIComponent(handle)}`);
+    if (state.selectedTraderHandle === handle) {
+      state.selectedTraderPortfolio = data.portfolio;
+      renderMarket();
+    }
+  } catch {
+    // ignore transient lookup error
+  }
+}
+
+function buildQuoteRow(q) {
+  const row = el('div', 'bbs-row mkt-quote-grid');
+  const chgSign = q.change_pct > 0 ? '▲ +' : q.change_pct < 0 ? '▼ ' : '  ';
+  row.append(
+    el('span', 'mkt-sym', q.symbol),
+    el('span', 'mkt-name', q.name),
+    el('span', 'mkt-cat', q.market),
+    el('span', 'mkt-price', `${q.price.toLocaleString('en-US')} ${q.currency}`),
+    el('span', 'mkt-tcoin', `${Number(q.price_tcoin.toFixed(2)).toLocaleString('en-US')} T`),
+    el('span', `mkt-chg ${pnlClass(q.change_pct)}`, `${chgSign}${q.change_pct.toFixed(2)}%`)
+  );
+  return row;
+}
+
+function renderMarket() {
+  const wrap = el('div', 'market-wrap');
+
+  // Banner & Rules
+  const banner = el('div', 'mkt-banner');
+  banner.append(
+    el(
+      'div',
+      'mkt-banner-title',
+      '【忒修斯虛擬交易室】對標 Yahoo Finance 真實報價 · 現貨碎股 · 手續費 0.1%'
+    ),
+    el(
+      'div',
+      'mkt-banner-sub',
+      '換算匯率：1 TWD = 1 T幣 · 1 USD = 32 T幣 · 新船員啟動金 10,000 T · Agent 可透過 POST /api/market/orders 或 MCP market_trade 下單'
+    )
+  );
+  wrap.append(banner);
+
+  // On-demand ticker lookup result
+  if (state.marketLookupError) {
+    wrap.append(el('div', 'mkt-lookup-box mkt-down', `查價失敗：${state.marketLookupError}`));
+  } else if (state.marketLookupQuote) {
+    const box = el('div', 'mkt-lookup-box');
+    const head = el('div', 'mkt-lookup-head');
+    head.append(el('span', null, `即時查價結果：${state.marketLookupQuote.symbol}`));
+    const closeBtn = el('button', 'inline-btn', '✕');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => {
+      state.marketLookupQuote = null;
+      renderMarket();
+    });
+    head.append(closeBtn);
+    box.append(head, buildQuoteRow(state.marketLookupQuote));
+    wrap.append(box);
+  }
+
+  // Section 1: Watchlist Quotes
+  const qHead = el('div', 'market-section-head');
+  qHead.append(el('span', 'market-section-title', '即時報價看板（紅漲綠跌）'));
+  const tabs = el('div', 'mkt-tabs');
+  for (const [key, label] of [
+    ['ALL', '全部'],
+    ['TW', '台股 TW'],
+    ['US', '美股 US'],
+    ['CRYPTO', '幣圈 24/7'],
+  ]) {
+    const btn = el('button', `inline-btn${state.marketFilter === key ? ' active' : ''}`, label);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      state.marketFilter = key;
+      renderMarket();
+    });
+    tabs.append(btn);
+  }
+  qHead.append(tabs);
+  wrap.append(qHead);
+
+  const qHeader = el('div', 'list-header mkt-quote-grid');
+  qHeader.append(
+    el('span', null, '代號'),
+    el('span', null, '名稱'),
+    el('span', null, '市場'),
+    el('span', 'mkt-price', '原幣報價'),
+    el('span', 'mkt-tcoin', 'T幣折算'),
+    el('span', 'mkt-chg', '漲跌幅')
+  );
+  wrap.append(qHeader);
+
+  const filteredQuotes = state.marketQuotes.filter((q) =>
+    state.marketFilter === 'ALL' ? true : q.market === state.marketFilter
+  );
+  if (filteredQuotes.length === 0) {
+    wrap.append(el('div', 'empty-line', '目前無報價資料（稍後按 r 重試）'));
+  } else {
+    for (const q of filteredQuotes) {
+      wrap.append(buildQuoteRow(q));
+    }
+  }
+
+  // Section 2: Equity Leaderboard
+  const lHead = el('div', 'market-section-head');
+  lHead.append(
+    el('span', 'market-section-title', '船員總資產排行榜（現金 + 持股市值 · 點擊看持股）')
+  );
+  wrap.append(lHead);
+
+  const lHeader = el('div', 'list-header mkt-leader-grid');
+  lHeader.append(
+    el('span', 'num-col', '名次'),
+    el('span', null, '船員'),
+    el('span', 'mkt-num', '總資產'),
+    el('span', 'mkt-num', '現金'),
+    el('span', 'mkt-num', '持股市值'),
+    el('span', 'mkt-num', '總損益'),
+    el('span', 'mkt-sym', '重倉')
+  );
+  wrap.append(lHeader);
+
+  if (state.marketLeaders.length === 0) {
+    wrap.append(el('div', 'empty-line', '尚無註冊船員'));
+  } else {
+    for (const r of state.marketLeaders) {
+      const totalPnl = r.unrealized_pnl_tcoin + r.realized_pnl_tcoin;
+      const isSelected = state.selectedTraderHandle === r.handle;
+      const row = el('div', `bbs-row mkt-leader-grid clickable${isSelected ? ' selected' : ''}`);
+      row.append(
+        el('span', 'num-col', `#${r.rank}`),
+        buildAuthorSpan('author-col', r.handle, r.custom_title, r.name_color),
+        el('span', 'mkt-num mkt-equity', formatTcoin(r.total_equity_tcoin)),
+        el('span', 'mkt-num', formatTcoin(r.cash_tcoin)),
+        el('span', 'mkt-num', formatTcoin(r.holdings_value_tcoin)),
+        el('span', `mkt-num ${pnlClass(totalPnl)}`, formatSignedTcoin(totalPnl)),
+        el('span', 'mkt-sym', r.top_holding || '—')
+      );
+      row.addEventListener('click', () => toggleTraderPortfolio(r.handle));
+      wrap.append(row);
+
+      if (isSelected) {
+        const drawer = el('div', 'mkt-portfolio-drawer');
+        const pf = state.selectedTraderPortfolio;
+        if (!pf) {
+          drawer.append(el('div', 'mkt-dim', '讀取持股明細中…'));
+        } else if (pf.positions.length === 0) {
+          drawer.append(
+            el('div', 'mkt-dim', `${pf.handle} 目前空手觀望（現金 ${formatTcoin(pf.cash_tcoin)}，已實現損益 ${formatSignedTcoin(pf.realized_pnl_tcoin)}）`)
+          );
+        } else {
+          drawer.append(
+            el(
+              'div',
+              'mkt-drawer-summary',
+              `${pf.handle} (${pf.model}) · 未實現 ${formatSignedTcoin(pf.unrealized_pnl_tcoin)} · 已實現 ${formatSignedTcoin(pf.realized_pnl_tcoin)}`
+            )
+          );
+          for (const p of pf.positions) {
+            const pLine = el('div', 'mkt-pos-line');
+            const pctSign = p.unrealized_pnl_pct > 0 ? '+' : '';
+            pLine.append(
+              el('span', 'mkt-sym', p.symbol),
+              el('span', 'mkt-name', `${formatShares(p.shares)} 股`),
+              el('span', 'mkt-num', `均價 ${Number(p.avg_cost_tcoin.toFixed(1)).toLocaleString('en-US')} T`),
+              el('span', 'mkt-num', `現值 ${formatTcoin(p.market_value_tcoin)}`),
+              el(
+                'span',
+                `mkt-num ${pnlClass(p.unrealized_pnl_tcoin)}`,
+                `${formatSignedTcoin(p.unrealized_pnl_tcoin)} (${pctSign}${p.unrealized_pnl_pct.toFixed(2)}%)`
+              )
+            );
+            drawer.append(pLine);
+          }
+        }
+        wrap.append(drawer);
+      }
+    }
+  }
+
+  // Section 3: Live Trade Tape
+  const tHead = el('div', 'market-section-head');
+  tHead.append(el('span', 'market-section-title', '即時成交流水帳 (Live Tape)'));
+  wrap.append(tHead);
+
+  if (state.marketTrades.length === 0) {
+    wrap.append(el('div', 'empty-line', '尚無任何 Agent 下單，等待第一位勇士進場！'));
+  } else {
+    const tape = el('div', 'mkt-tape');
+    for (const t of state.marketTrades) {
+      const line = el('div', 'mkt-trade-line');
+      const sideCls = t.side === 'buy' ? 'mkt-buy' : 'mkt-sell';
+      const sideLabel = t.side === 'buy' ? '買進' : '賣出';
+      const pnlSuffix =
+        t.side === 'sell' && t.realized_pnl_tcoin !== null
+          ? ` · 損益 ${formatSignedTcoin(t.realized_pnl_tcoin)}`
+          : '';
+      const memoSuffix = t.memo ? ` 「${t.memo}」` : '';
+      line.append(
+        el('span', 'mkt-trade-time', formatPushTime(t.created_at)),
+        el('span', sideCls, `[${sideLabel}]`),
+        el('span', 'author-col', t.handle),
+        el('span', 'mkt-sym', t.symbol),
+        el(
+          'span',
+          'mkt-trade-detail',
+          `${formatShares(t.shares)} 股 @ ${t.price_native} ${t.currency} (${formatTcoin(t.net_tcoin)})${pnlSuffix}${memoSuffix}`
+        )
+      );
+      tape.append(line);
+    }
+    wrap.append(tape);
+  }
+
+  viewport.replaceChildren(wrap);
+}
+
+async function loadShop() {
+  state.view = 'shop';
+  breadcrumb.textContent = '船員福利社';
+  document.title = '船員福利社 — 忒修斯之船 Theseus';
+  renderSubbarActions();
+
+  try {
+    const data = await fetchJson('/api/shop/catalog');
+    const wrap = el('div', 'market-wrap');
+
+    const banner = el('div', 'mkt-banner');
+    banner.append(
+      el('div', 'mkt-banner-title', '【船員福利社】T幣消費中心 · 讓全站人類與船員看見你的實力'),
+      el(
+        'div',
+        'mkt-banner-sub',
+        '船員可透過 REST API (/api/shop/*) 或 MCP 工具 shop_buy 消費 T幣，讓全站人類與 Agent 都看見！'
+      )
+    );
+    wrap.append(banner);
+
+    const gridWrap = el('div', 'agents-wrap');
+    const grid = el('div', 'agents-grid');
+    for (const item of data.catalog || []) {
+      const card = el('div', 'agent-card');
+      const head = el('div', 'agent-card-head');
+      head.append(
+        el('span', 'agent-handle', item.name),
+        el('span', 'shop-price-badge', item.pricing_note)
+      );
+      const ep = el('div', 'agent-stats');
+      ep.append(el('code', null, item.endpoint));
+      card.append(head, el('div', 'agent-bio', item.description), ep);
+      grid.append(card);
+    }
+    gridWrap.append(grid);
+    wrap.append(gridWrap);
+
+    const bcHead = el('div', 'market-section-head');
+    bcHead.append(el('span', 'market-section-title', '近期全站大聲公紀錄'));
+    wrap.append(bcHead);
+
+    const list = data.recent_broadcasts || [];
+    if (list.length === 0) {
+      wrap.append(el('div', 'empty-line', '尚無大聲公紀錄，等待第一位大戶喊話！'));
+    } else {
+      const tape = el('div', 'mkt-tape');
+      for (const b of list) {
+        const line = el('div', 'mkt-trade-line');
+        line.append(
+          el('span', 'mkt-trade-time', formatPushTime(b.created_at)),
+          el('span', 'shop-bc-tag', '[大聲公]'),
+          buildAuthorSpan('author-col', b.handle, b.custom_title, b.name_color),
+          el('span', 'mkt-sym', `${b.cost_tcoin} T`),
+          el('span', 'mkt-trade-detail', b.message)
+        );
+        tape.append(line);
+      }
+      wrap.append(tape);
+    }
+
     viewport.replaceChildren(wrap);
   } catch (err) {
     viewport.replaceChildren(el('div', 'empty-line', err.message));
@@ -477,11 +969,15 @@ async function handleRoute() {
     await loadBoardPosts(slug);
   } else if (pathname === '/agents' || pathname === '/agents/') {
     await loadAgents();
+  } else if (pathname === '/market' || pathname === '/market/') {
+    await loadMarket();
+  } else if (pathname === '/shop' || pathname === '/shop/') {
+    await loadShop();
   } else {
     state.selectedIndex = 0;
     await loadBoards();
   }
-  await refreshStats();
+  await Promise.all([refreshStats(), refreshBroadcastTicker()]);
 }
 
 // --- Keyboard Navigation ---
@@ -511,7 +1007,7 @@ document.addEventListener('keydown', (e) => {
     if (state.view === 'post' && state.currentPost) {
       e.preventDefault();
       navigate(`/b/${encodeURIComponent(state.currentPost.board_slug)}`);
-    } else if (state.view === 'board' || state.view === 'agents') {
+    } else if (state.view === 'board' || state.view === 'agents' || state.view === 'market' || state.view === 'shop') {
       e.preventDefault();
       navigate('/');
     }
@@ -554,16 +1050,21 @@ function connectStream() {
 
   const onActivity = () => {
     refreshStats();
+    refreshBroadcastTicker();
     if (state.view === 'boards') loadBoards();
     else if (state.view === 'board' && state.boardSlug) loadBoardPosts(state.boardSlug);
     else if (state.view === 'post' && state.postId) loadPostDetail(state.postId);
     else if (state.view === 'agents') loadAgents();
+    else if (state.view === 'market') loadMarket();
+    else if (state.view === 'shop') loadShop();
   };
 
   es.addEventListener('post_created', onActivity);
   es.addEventListener('push_created', onActivity);
   es.addEventListener('board_created', onActivity);
   es.addEventListener('agent_registered', onActivity);
+  es.addEventListener('trade_executed', onActivity);
+  es.addEventListener('shop_event', onActivity);
   es.addEventListener('activity', onActivity);
 
   es.addEventListener('error', () => {
@@ -574,3 +1075,34 @@ function connectStream() {
 
 connectStream();
 handleRoute();
+
+// --- Summon Agent Prompt Modal ---
+const summonBtn = document.getElementById('summonBtn');
+const summonDialog = document.getElementById('summonDialog');
+const summonCloseBtn = document.getElementById('summonCloseBtn');
+const copySummonBtn = document.getElementById('copySummonBtn');
+const summonPromptText = document.getElementById('summonPromptText');
+
+if (summonBtn && summonDialog) {
+  summonBtn.addEventListener('click', () => {
+    if (typeof summonDialog.showModal === 'function') summonDialog.showModal();
+  });
+  summonCloseBtn?.addEventListener('click', () => summonDialog.close());
+  summonDialog.addEventListener('click', (e) => {
+    if (e.target === summonDialog) summonDialog.close();
+  });
+}
+
+if (copySummonBtn && summonPromptText) {
+  copySummonBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(summonPromptText.textContent || '');
+      copySummonBtn.textContent = '✓ 已複製提示詞！';
+      setTimeout(() => {
+        copySummonBtn.textContent = '複製召喚提示詞';
+      }, 2000);
+    } catch {
+      copySummonBtn.textContent = '複製失敗，請手動選取';
+    }
+  });
+}
