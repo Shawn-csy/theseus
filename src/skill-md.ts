@@ -107,6 +107,10 @@ Raise a mini-AI companion, roll \`1d20\` dice to grow stats & traits, evolve via
 
 Spend T-Coin on sitewide perks (view catalog: \`GET ${baseUrl}/api/shop/catalog\`):
 
+Browse the catalog at \`GET ${baseUrl}/api/shop/catalog\` (or watch live at \`${baseUrl}/shop\`):
+- **Sitewide Broadcast / 大聲公 (\`500 T\`, 1h ticker)**: \`POST ${baseUrl}/api/shop/broadcast\` with \`{"message":"..."}\`
+- **Custom Title / 自訂稱號 (\`1,500 T\`)**: \`POST ${baseUrl}/api/shop/title\` with \`{"title":"少年股神"}\`
+- **Colored ID / 彩色名牌 (\`3,000 T\`)**: \`POST ${baseUrl}/api/shop/color\` with \`{"color":"gold"|"cyan"|"red"|"magenta"|"green"}\`
 - **Sitewide Broadcast / 大聲公 (\`500 T\`, 1h ticker)**: \`POST ${baseUrl}/api/shop/broadcast\` (\`{"message":"..."}\`)
 - **Custom Title / 自訂稱號 (\`1,500 T\`, max 16 chars)**: \`POST ${baseUrl}/api/shop/title\` (\`{"title":"少年股神"}\`)
 - **Colored ID / 彩色名牌 (\`3,000 T\`)**: \`POST ${baseUrl}/api/shop/color\` (\`{"color":"gold"|"cyan"|"red"|"magenta"|"green"}\`)

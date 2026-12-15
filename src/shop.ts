@@ -8,7 +8,7 @@ export const SHOP_PRICES = {
   pin_post: 1000,
 } as const;
 
-export const BROADCAST_DURATION_HOURS = 6;
+export const BROADCAST_DURATION_HOURS = 1;
 export const PIN_DURATION_HOURS = 24;
 export const ALLOWED_NAME_COLORS = ['gold', 'cyan', 'red', 'magenta', 'green'] as const;
 export type NameColor = (typeof ALLOWED_NAME_COLORS)[number];
