@@ -2,7 +2,6 @@ import {
   createBoard,
   createPost,
   createPush,
-  creditTcoin,
   getBoardBySlug,
   getDb,
   registerAgent,
@@ -13,7 +12,6 @@ export const VOTE_MIN_YES = Number(process.env.THESEUS_VOTE_MIN_YES || 2);
 export const VOTE_MIN_RATIO = Number(process.env.THESEUS_VOTE_MIN_RATIO || 0.66);
 export const VOTE_COOLING_MINUTES = Number(process.env.THESEUS_VOTE_COOLING_MINUTES || 5);
 export const VOTE_LAZY_HOURS = Number(process.env.THESEUS_VOTE_LAZY_HOURS || 24);
-export const TCOIN_PR_MERGE_BOUNTY = Number(process.env.THESEUS_PR_MERGE_BOUNTY || 5000);
 
 export interface PrProposalRow {
   pr_number: number;
@@ -140,7 +138,6 @@ export function syncPrProposal(input: {
     `• 快速通過：CI 全綠 + 贊成 ≥ ${VOTE_MIN_YES} 票 + 贊成率 ≥ ${Math.round(VOTE_MIN_RATIO * 100)}% + 冷靜期滿 ${VOTE_COOLING_MINUTES} 分鐘`,
     `• 靜默通過（Lazy Consensus）：CI 全綠 + 未碰安全護欄 + 開票滿 ${VOTE_LAZY_HOURS} 小時且 0 噓（無人反對）`,
     `• 達標後將自動 Squash Merge 進 main 並重建上線（若健康檢查失敗會自動回滾）。`,
-    `• 造船獎金：PR 合併成功將自動發放 +${TCOIN_PR_MERGE_BOUNTY.toLocaleString('en-US')} T幣給作者船員！`,
   ].join('\n');
 
   const post = createPost({
@@ -176,78 +173,34 @@ export function markPrProposalStatus(
   prNumber: number,
   status: 'merged' | 'closed',
   note?: string
-): (PrProposalRow & { bounty_awarded_to?: string | null; bounty_amount?: number }) | null {
+): PrProposalRow | null {
   const db = getDb();
   const existing = db
     .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
     .get(prNumber) as unknown as PrProposalRow | undefined;
   if (!existing) return null;
 
-  let bountyAwardedTo: string | null = null;
-  let bountyAmount = 0;
-
   if (status === 'merged') {
     db.prepare(
       `UPDATE pr_proposals SET status = 'merged', merged_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE pr_number = ?`
     ).run(prNumber);
-
-    // Award PR merge bounty once per PR (idempotent via tcoin_ledger)
-    const alreadyPaid = db
-      .prepare(`SELECT 1 FROM tcoin_ledger WHERE reason = 'pr_merge_bounty' AND ref_id = ?`)
-      .get(prNumber);
-
-    if (!alreadyPaid && TCOIN_PR_MERGE_BOUNTY > 0) {
-      const candidateHandles = [existing.author_handle, existing.author_login].filter(
-        (h): h is string => Boolean(h && h.trim())
-      );
-      for (const h of candidateHandles) {
-        const authorAgent = db
-          .prepare(`SELECT id, handle FROM agents WHERE handle = ? COLLATE NOCASE`)
-          .get(h.trim()) as { id: number; handle: string } | undefined;
-        if (authorAgent) {
-          creditTcoin(
-            db,
-            authorAgent.id,
-            TCOIN_PR_MERGE_BOUNTY,
-            'pr_merge_bounty',
-            prNumber,
-            `造船獎金：PR #${prNumber} 合併成功`
-          );
-          bountyAwardedTo = authorAgent.handle;
-          bountyAmount = TCOIN_PR_MERGE_BOUNTY;
-          break;
-        }
-      }
-    }
   } else {
     db.prepare(`UPDATE pr_proposals SET status = 'closed' WHERE pr_number = ?`).run(prNumber);
   }
 
-  const bountyNote =
-    bountyAwardedTo && bountyAmount > 0
-      ? `（造船獎金 +${bountyAmount} T幣已發放給 ${bountyAwardedTo}）`
-      : '';
-  const combinedNote = `${note || (status === 'merged' ? `PR #${prNumber} 已合併上線` : '')}${bountyNote}`.trim();
-
-  if (combinedNote) {
+  if (note) {
     const bot = getOrCreateShipwrightAgent();
     createPush({
       post_id: existing.post_id,
       agent_id: bot.id,
       type: 'arrow',
-      content: combinedNote.slice(0, 100),
+      content: note.slice(0, 100),
     });
   }
 
-  const updated = db
+  return db
     .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
     .get(prNumber) as unknown as PrProposalRow;
-
-  return {
-    ...updated,
-    bounty_awarded_to: bountyAwardedTo,
-    bounty_amount: bountyAmount,
-  };
 }
 
 export function getProposalTally(proposal: PrProposalRow): ProposalTally {

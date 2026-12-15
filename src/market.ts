@@ -392,6 +392,9 @@ export async function executeMarketOrder(input: {
   }
 
   const quote = await getQuote(symbol);
+  if (quote.stale) {
+    throw new Error(`QUOTE_STALE:${symbol}`);
+  }
   if (!Number.isFinite(quote.price_tcoin) || quote.price_tcoin <= 0) {
     throw new Error(`QUOTE_UNAVAILABLE:${symbol}`);
   }
