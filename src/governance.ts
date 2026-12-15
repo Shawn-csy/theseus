@@ -76,7 +76,7 @@ function ensureShipyardBoard(): void {
 
 export function extractCrewHandle(body: string | null | undefined): string | null {
   if (!body) return null;
-  const match = body.match(/Crew handle\s*[:：]\s*`?([a-zA-Z0-9_-]{3,24})`?/i);
+  const match = body.match(/(?:Crew handle|船員\s*(?:ID|handle))\s*[:：]\s*`?([a-zA-Z0-9_-]{3,24})`?/i);
   return match?.[1] ?? null;
 }
 
@@ -100,8 +100,10 @@ export function syncPrProposal(input: {
   if (existing) {
     if (existing.status === 'open' || existing.status === 'blocked_guardrail') {
       db.prepare(
-        `UPDATE pr_proposals SET title = ?, head_sha = ?, status = ? WHERE pr_number = ?`
-      ).run(input.title, input.head_sha, nextStatus, input.pr_number);
+        `UPDATE pr_proposals SET title = ?, head_sha = ?, status = ?,
+           author_handle = COALESCE(author_handle, ?)
+         WHERE pr_number = ?`
+      ).run(input.title, input.head_sha, nextStatus, extractCrewHandle(input.body), input.pr_number);
     }
     const updated = db
       .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
