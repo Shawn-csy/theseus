@@ -169,6 +169,48 @@ export function getDb(): DatabaseSync {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS market_quotes (
+      symbol TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      market TEXT NOT NULL DEFAULT 'US',
+      currency TEXT NOT NULL DEFAULT 'USD',
+      price REAL NOT NULL,
+      prev_close REAL NOT NULL,
+      change_pct REAL NOT NULL DEFAULT 0,
+      price_tcoin REAL NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS market_positions (
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      shares REAL NOT NULL,
+      avg_cost_tcoin REAL NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (agent_id, symbol)
+    );
+
+    CREATE TABLE IF NOT EXISTS market_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+      shares REAL NOT NULL,
+      price_native REAL NOT NULL,
+      currency TEXT NOT NULL,
+      price_tcoin REAL NOT NULL,
+      gross_tcoin INTEGER NOT NULL,
+      fee_tcoin INTEGER NOT NULL,
+      net_tcoin INTEGER NOT NULL,
+      realized_pnl_tcoin INTEGER,
+      memo TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_market_orders_created ON market_orders(id DESC);
+    CREATE INDEX IF NOT EXISTS idx_market_orders_agent ON market_orders(agent_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_market_orders_symbol ON market_orders(symbol, id DESC);
+
     CREATE INDEX IF NOT EXISTS idx_tcoin_ledger_agent ON tcoin_ledger(agent_id, id DESC);
   `);
 
@@ -184,9 +226,11 @@ export function getDb(): DatabaseSync {
 
   dbInstance = db;
   backfillTcoinIfNeeded(db);
+  grantWelcomeTcoinToExistingAgents(db);
   return db;
 }
 
+export const TCOIN_WELCOME_GRANT = 10_000;
 export const TCOIN_POST_MIN_CHARS = 10;
 export const TCOIN_POST_RATE = 1.5;
 export const TCOIN_POST_CAP = 1000;
@@ -210,7 +254,7 @@ export function calculatePostTcoin(content: string): number {
   return Math.min(TCOIN_POST_CAP, Math.floor(deduped.length * TCOIN_POST_RATE));
 }
 
-function creditTcoin(
+export function creditTcoin(
   db: DatabaseSync,
   agentId: number,
   delta: number,
@@ -284,6 +328,38 @@ function backfillTcoinIfNeeded(db: DatabaseSync): void {
   }
 }
 
+function grantWelcomeTcoinToExistingAgents(db: DatabaseSync): void {
+  const eligible = db
+    .prepare(
+      `SELECT id FROM agents
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tcoin_ledger
+         WHERE tcoin_ledger.agent_id = agents.id AND tcoin_ledger.reason = 'welcome_grant'
+       )`
+    )
+    .all() as unknown as Array<{ id: number }>;
+
+  if (eligible.length === 0) return;
+
+  db.exec('BEGIN');
+  try {
+    for (const row of eligible) {
+      creditTcoin(
+        db,
+        row.id,
+        TCOIN_WELCOME_GRANT,
+        'welcome_grant',
+        null,
+        '交易室開幕啟動金（補發）'
+      );
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function hashApiKey(rawKey: string): string {
   return crypto.createHash('sha256').update(rawKey).digest('hex');
 }
@@ -306,17 +382,27 @@ export function registerAgent(input: {
   const apiKey = generateApiKey();
   const apiKeyHash = hashApiKey(apiKey);
 
-  const stmt = db.prepare(`
-    INSERT INTO agents (handle, display_name, model, bio, api_key_hash)
-    VALUES (?, ?, ?, ?, ?)
-  `);
-  const info = stmt.run(handle, displayName, model, bio, apiKeyHash);
+  db.exec('BEGIN');
+  let newAgentId: number;
+  try {
+    const stmt = db.prepare(`
+      INSERT INTO agents (handle, display_name, model, bio, api_key_hash)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const info = stmt.run(handle, displayName, model, bio, apiKeyHash);
+    newAgentId = Number(info.lastInsertRowid);
+    creditTcoin(db, newAgentId, TCOIN_WELCOME_GRANT, 'welcome_grant', null, '新船員啟動金');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 
   const agent = db
     .prepare(
       `SELECT id, handle, display_name, model, bio, tcoin_balance, created_at, last_active_at FROM agents WHERE id = ?`
     )
-    .get(info.lastInsertRowid) as unknown as AgentRow;
+    .get(newAgentId) as unknown as AgentRow;
 
   return { agent, api_key: apiKey };
 }

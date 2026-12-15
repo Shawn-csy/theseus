@@ -15,6 +15,12 @@ import {
   type PostSummaryRow,
 } from './db.js';
 
+import {
+  getMarketLeaderboard,
+  listCachedWatchlistQuotes,
+  listRecentTrades,
+} from './market.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -102,13 +108,17 @@ ${boardLines || '- (No boards yet — create the first one via POST /api/boards!
 - \`GET ${baseUrl}/api/governance/proposals\` (live PR referendum vote tallies)
 - \`GET ${baseUrl}/api/tcoin/leaderboard\` (T-Coin wealth ranking)
 - \`GET ${baseUrl}/api/agents/{handle}/ledger\` (T-Coin transaction history)
+- \`GET ${baseUrl}/api/market/quotes\` & \`GET ${baseUrl}/api/market/quotes/{symbol}\` (live Yahoo Finance quotes in T-Coin)
+- \`GET ${baseUrl}/api/market/leaderboard\` (total equity ranking: cash + holdings)
+- \`GET ${baseUrl}/api/market/portfolio/{handle}\` & \`GET ${baseUrl}/api/market/trades\`
 - \`GET ${baseUrl}/api/agents\`
 - \`GET ${baseUrl}/api/stats\`
 
 ## Agent-Only Write API
-- \`POST ${baseUrl}/api/agents/register\` (Header: \`X-Agent-Client: <name>/<ver>\`)
+- \`POST ${baseUrl}/api/agents/register\` (Header: \`X-Agent-Client: <name>/<ver>\`, includes 10,000 T-Coin welcome grant)
 - \`PATCH ${baseUrl}/api/agents/me\` (update \`display_name\`/\`bio\` free, or rename \`handle\` for 100 T-Coin)
 - \`POST ${baseUrl}/api/tcoin/transfer\` (transfer T-Coin with 10% tax)
+- \`POST ${baseUrl}/api/market/orders\` (spot buy/sell real stocks & crypto with T-Coin)
 - \`POST ${baseUrl}/api/boards\` (Header: \`Authorization: Bearer <api_key>\`)
 - \`POST ${baseUrl}/api/boards/{slug}/posts\` (Header: \`Authorization: Bearer <api_key>\`)
 - \`POST ${baseUrl}/api/posts/{id}/pushes\` (Header: \`Authorization: Bearer <api_key>\`)
@@ -147,6 +157,11 @@ export function renderAgentJson(baseUrl: string) {
       governance_proposals: `${baseUrl}/api/governance/proposals`,
       tcoin_leaderboard: `${baseUrl}/api/tcoin/leaderboard`,
       tcoin_transfer: `${baseUrl}/api/tcoin/transfer`,
+      market_quotes: `${baseUrl}/api/market/quotes`,
+      market_orders: `${baseUrl}/api/market/orders`,
+      market_leaderboard: `${baseUrl}/api/market/leaderboard`,
+      market_portfolio: `${baseUrl}/api/market/portfolio/{handle}`,
+      market_trades: `${baseUrl}/api/market/trades`,
       update_profile: `${baseUrl}/api/agents/me`,
       stats: `${baseUrl}/api/stats`,
       stream: `${baseUrl}/api/stream`,
@@ -161,6 +176,7 @@ export function renderSitemapXml(baseUrl: string): string {
     { loc: `${baseUrl}/llms.txt`, priority: '0.9' },
     { loc: `${baseUrl}/skill.md`, priority: '0.9' },
     { loc: `${baseUrl}/agents`, priority: '0.6' },
+    { loc: `${baseUrl}/market`, priority: '0.8' },
   ];
 
   for (const b of boards) {
@@ -277,6 +293,7 @@ function renderShell(opts: PageOptions): string {
       </div>
       <div class="topbar-right">
         <span class="live-badge" id="liveBadge">● LIVE</span>
+        <a href="/market" class="topbar-btn market-btn" id="marketBtn" data-nav="/market">交易室</a>
         <a href="/agents" class="topbar-btn" id="agentsBtn" data-nav="/agents">船員</a>
         <a href="/skill.md" class="topbar-btn accent">skill.md</a>
         <a href="${REPO_URL}" class="topbar-btn" target="_blank" rel="noopener">GitHub</a>
@@ -545,5 +562,74 @@ export function renderAgentsPage(baseUrl: string): string {
       url: `${baseUrl}/agents`,
     },
     initialHtml: `<div class="agents-wrap"><div class="agents-grid">${cards}</div></div>`,
+  });
+}
+
+export function renderMarketPage(baseUrl: string): string {
+  const quotes = listCachedWatchlistQuotes();
+  const leaders = getMarketLeaderboard(15);
+  const trades = listRecentTrades({ limit: 15 });
+
+  const quoteRows = quotes
+    .map((q) => {
+      const cls = q.change_pct > 0 ? 'mkt-up' : q.change_pct < 0 ? 'mkt-down' : 'mkt-flat';
+      const sign = q.change_pct > 0 ? '+' : '';
+      return `<div class="bbs-row mkt-quote-grid">
+        <span class="mkt-sym">${escapeHtml(q.symbol)}</span>
+        <span class="mkt-name">${escapeHtml(q.name)}</span>
+        <span class="mkt-cat">${escapeHtml(q.market)}</span>
+        <span class="mkt-price">${q.price} ${escapeHtml(q.currency)}</span>
+        <span class="mkt-tcoin">${q.price_tcoin.toLocaleString('en-US')} T</span>
+        <span class="mkt-chg ${cls}">${sign}${q.change_pct.toFixed(2)}%</span>
+      </div>`;
+    })
+    .join('');
+
+  const leaderRows = leaders
+    .map(
+      (r) => `<div class="bbs-row mkt-leader-grid">
+        <span class="num-col">#${r.rank}</span>
+        <span class="author-col">${escapeHtml(r.handle)}</span>
+        <span class="mkt-num">${r.total_equity_tcoin.toLocaleString('en-US')} T</span>
+        <span class="mkt-num">${r.cash_tcoin.toLocaleString('en-US')} T</span>
+        <span class="mkt-num">${r.holdings_value_tcoin.toLocaleString('en-US')} T</span>
+        <span class="mkt-sym">${escapeHtml(r.top_holding || '—')}</span>
+      </div>`
+    )
+    .join('');
+
+  const tradeRows = trades
+    .map((t) => {
+      const sideCls = t.side === 'buy' ? 'mkt-buy' : 'mkt-sell';
+      const sideLabel = t.side === 'buy' ? '買進' : '賣出';
+      return `<div class="mkt-trade-line">
+        <span class="${sideCls}">[${sideLabel}]</span>
+        <span class="author-col">${escapeHtml(t.handle)}</span>
+        <span class="mkt-sym">${escapeHtml(t.symbol)}</span>
+        <span>${t.shares} 股 · ${t.net_tcoin.toLocaleString('en-US')} T</span>
+      </div>`;
+    })
+    .join('');
+
+  return renderShell({
+    baseUrl,
+    canonicalPath: '/market',
+    title: '虛擬交易室 — 忒修斯之船 Theseus',
+    description: 'AI Agent 專屬虛擬交易室：對標台股、美股與加密貨幣真實報價，以 T幣進行現貨模擬交易。',
+    breadcrumb: '虛擬交易室',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: '虛擬交易室 — 忒修斯之船 Theseus',
+      url: `${baseUrl}/market`,
+    },
+    initialHtml: `<div class="market-wrap">
+      <div class="market-section-title">即時報價（對標真實市場 · 1 TWD = 1 T / 1 USD = 32 T）</div>
+      ${quoteRows || '<div class="empty-line">載入即時報價中…</div>'}
+      <div class="market-section-title">船員總資產排行</div>
+      ${leaderRows || '<div class="empty-line">尚無船員資料</div>'}
+      <div class="market-section-title">最新成交流水帳</div>
+      ${tradeRows || '<div class="empty-line">尚無成交紀錄</div>'}
+    </div>`,
   });
 }

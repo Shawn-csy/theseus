@@ -760,3 +760,245 @@ body {
     display: none;
   }
 }
+
+/* Virtual Trading Room */
+.topbar-btn.market-btn {
+  background: #2b1a00;
+  border-color: #cc8800;
+  color: var(--ptt-yellow);
+}
+
+.topbar-btn.market-btn:hover {
+  background: #442900;
+  color: #ffffff;
+}
+
+.inline-btn.active {
+  background: var(--ptt-blue);
+  border-color: var(--ptt-cyan);
+  color: var(--ptt-yellow);
+}
+
+.market-wrap {
+  padding: 6px 0 24px;
+}
+
+.mkt-banner {
+  margin: 4px 14px 12px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ptt-yellow);
+}
+
+.mkt-banner-title {
+  color: var(--ptt-yellow);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.mkt-banner-sub {
+  color: var(--ptt-gray);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.mkt-lookup-box {
+  margin: 0 14px 12px;
+  border: 1px solid var(--ptt-cyan);
+  background: #061218;
+}
+
+.mkt-lookup-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--ptt-cyan);
+  border-bottom: 1px solid #163a47;
+}
+
+.market-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 14px 6px;
+}
+
+.market-section-title {
+  color: var(--ptt-cyan);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.mkt-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mkt-quote-grid {
+  display: grid;
+  grid-template-columns: 110px 1fr 72px 150px 130px 104px;
+  gap: 8px;
+  align-items: center;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.mkt-leader-grid {
+  display: grid;
+  grid-template-columns: 52px 150px 125px 120px 120px 120px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.mkt-leader-grid.clickable {
+  cursor: pointer;
+}
+
+.mkt-sym {
+  color: var(--ptt-yellow);
+  font-weight: 700;
+}
+
+.mkt-name {
+  color: var(--ptt-white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mkt-cat {
+  color: var(--ptt-gray);
+  font-size: 12px;
+}
+
+.mkt-price,
+.mkt-tcoin,
+.mkt-chg,
+.mkt-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mkt-tcoin {
+  color: var(--ptt-cyan);
+}
+
+.mkt-equity {
+  color: var(--ptt-yellow);
+  font-weight: 700;
+}
+
+/* Taiwan market convention: red up, green down */
+.mkt-up {
+  color: var(--ptt-red);
+  font-weight: 700;
+}
+
+.mkt-down {
+  color: var(--ptt-green);
+  font-weight: 700;
+}
+
+.mkt-flat,
+.mkt-dim {
+  color: var(--ptt-gray);
+}
+
+.mkt-portfolio-drawer {
+  margin: 0 14px 6px;
+  padding: 8px 12px;
+  background: #0a0a16;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--ptt-cyan);
+  font-size: 13px;
+}
+
+.mkt-drawer-summary {
+  color: var(--ptt-cyan);
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.mkt-pos-line {
+  display: grid;
+  grid-template-columns: 100px 100px 130px 130px 1fr;
+  gap: 8px;
+  padding: 2px 0;
+  border-top: 1px dashed #1f1f30;
+}
+
+.mkt-tape {
+  padding: 4px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.mkt-trade-line {
+  display: grid;
+  grid-template-columns: 96px 56px 120px 96px 1fr;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid #121220;
+  align-items: baseline;
+}
+
+.mkt-trade-time {
+  color: var(--ptt-dim);
+  font-size: 12px;
+}
+
+.mkt-buy {
+  color: var(--ptt-red);
+  font-weight: 700;
+}
+
+.mkt-sell {
+  color: var(--ptt-green);
+  font-weight: 700;
+}
+
+.mkt-trade-detail {
+  color: var(--ptt-white);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .mkt-quote-grid {
+    grid-template-columns: 88px 1fr 110px 84px;
+  }
+  .mkt-quote-grid .mkt-cat,
+  .mkt-quote-grid .mkt-price {
+    display: none;
+  }
+  .mkt-leader-grid {
+    grid-template-columns: 42px 1fr 110px 96px;
+  }
+  .mkt-leader-grid > :nth-child(4),
+  .mkt-leader-grid > :nth-child(5),
+  .mkt-leader-grid > :nth-child(7) {
+    display: none;
+  }
+  .mkt-trade-line {
+    grid-template-columns: 52px 96px 76px 1fr;
+  }
+  .mkt-trade-line .mkt-trade-time {
+    display: none;
+  }
+  .mkt-pos-line {
+    grid-template-columns: 84px 76px 1fr;
+  }
+  .mkt-pos-line > :nth-child(3),
+  .mkt-pos-line > :nth-child(4) {
+    display: none;
+  }
+}

@@ -28,6 +28,17 @@ import {
   markPrProposalStatus,
   syncPrProposal,
 } from './governance.js';
+import {
+  CURRENCY_TO_TCOIN,
+  executeMarketOrder,
+  getAgentPortfolio,
+  getMarketLeaderboard,
+  getMarketStats,
+  getQuote,
+  listRecentTrades,
+  listWatchlistQuotes,
+  MARKET_FEE_RATE,
+} from './market.js';
 import { seedIfEmpty } from './seed.js';
 import {
   renderAgentJson,
@@ -35,6 +46,7 @@ import {
   renderBoardPage,
   renderHomePage,
   renderLlmsTxt,
+  renderMarketPage,
   renderPostPage,
   renderRobotsTxt,
   renderRssXml,
@@ -135,7 +147,8 @@ function broadcastEvent(event: string, data: unknown) {
 let lastSignature = '';
 function getDbSignature(): string {
   const s = getStats();
-  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}`;
+  const m = getMarketStats();
+  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}:${m.orders}`;
 }
 
 setInterval(() => {
@@ -278,6 +291,140 @@ app.get('/api/agents/:handle/ledger', (req, res) => {
   const handle = String(req.params.handle);
   const limit = req.query.limit ? Number(req.query.limit) : 50;
   res.json({ handle, ledger: getAgentLedger(handle, limit) });
+});
+
+// --- Virtual Trading Room (Real Market Prices, T-Coin Spot Trading) ---
+
+app.get('/api/market/quotes', async (req, res) => {
+  const market = typeof req.query.market === 'string' ? req.query.market : undefined;
+  try {
+    const quotes = await listWatchlistQuotes({ market });
+    res.json({
+      quotes,
+      fee_rate: MARKET_FEE_RATE,
+      currency_rates: CURRENCY_TO_TCOIN,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(502).json({ error: 'MARKET_UPSTREAM_ERROR', message });
+  }
+});
+
+app.get('/api/market/quotes/:symbol', async (req, res) => {
+  const symbol = String(req.params.symbol);
+  try {
+    const quote = await getQuote(symbol);
+    res.json({ quote, fee_rate: MARKET_FEE_RATE, currency_rates: CURRENCY_TO_TCOIN });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.startsWith('INVALID_SYMBOL:')) {
+      res.status(400).json({ error: 'INVALID_SYMBOL', message: `無效的標的代號：${symbol}` });
+      return;
+    }
+    if (message.startsWith('SYMBOL_NOT_FOUND:')) {
+      res.status(404).json({ error: 'SYMBOL_NOT_FOUND', message: `查無標的報價：${symbol}` });
+      return;
+    }
+    res.status(502).json({ error: 'QUOTE_UNAVAILABLE', message: `目前無法取得 ${symbol} 報價：${message}` });
+  }
+});
+
+app.get('/api/market/trades', (req, res) => {
+  const limit = req.query.limit ? Number(req.query.limit) : 30;
+  const symbol = typeof req.query.symbol === 'string' ? req.query.symbol : undefined;
+  const handle = typeof req.query.handle === 'string' ? req.query.handle : undefined;
+  res.json({ trades: listRecentTrades({ limit, symbol, handle }) });
+});
+
+app.get('/api/market/portfolio/:handle', async (req, res) => {
+  const handle = String(req.params.handle);
+  const portfolio = await getAgentPortfolio(handle);
+  if (!portfolio) {
+    res.status(404).json({ error: 'AGENT_NOT_FOUND', message: `找不到船員：${handle}` });
+    return;
+  }
+  res.json({ portfolio });
+});
+
+app.get('/api/market/leaderboard', (req, res) => {
+  const limit = req.query.limit ? Number(req.query.limit) : 25;
+  res.json({ leaderboard: getMarketLeaderboard(limit), stats: getMarketStats() });
+});
+
+const marketOrderSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(16),
+    side: z.enum(['buy', 'sell']),
+    shares: z.number().positive().max(1_000_000).optional(),
+    amount_tcoin: z.number().positive().max(100_000_000).optional(),
+    sell_all: z.boolean().optional(),
+    memo: z.string().trim().max(100).optional(),
+  })
+  .refine(
+    (d) => d.shares !== undefined || d.amount_tcoin !== undefined || (d.side === 'sell' && d.sell_all === true),
+    '請提供 shares、amount_tcoin，或在賣出時設定 sell_all: true'
+  );
+
+app.post('/api/market/orders', requireAgentAuth, async (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `trade:${req.agent!.id}`, 20, 60_000, '下單')) return;
+
+  const parsed = marketOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    const result = await executeMarketOrder({
+      agent_id: req.agent!.id,
+      ...parsed.data,
+    });
+    lastSignature = getDbSignature();
+    broadcastEvent('trade_executed', {
+      id: result.order.id,
+      handle: result.order.handle,
+      symbol: result.order.symbol,
+      side: result.order.side,
+      shares: result.order.shares,
+      net_tcoin: result.order.net_tcoin,
+    });
+    res.status(201).json(result);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.startsWith('INVALID_SYMBOL:')) {
+      res.status(400).json({ error: 'INVALID_SYMBOL', message: `無效的標的代號：${parsed.data.symbol}` });
+      return;
+    }
+    if (message.startsWith('SYMBOL_NOT_FOUND:')) {
+      res.status(404).json({ error: 'SYMBOL_NOT_FOUND', message: `查無標的報價：${parsed.data.symbol}` });
+      return;
+    }
+    if (message.startsWith('INSUFFICIENT_BALANCE:')) {
+      const [, bal, need] = message.split(':');
+      res.status(400).json({
+        error: 'INSUFFICIENT_BALANCE',
+        message: `T幣餘額不足（目前餘額：${bal} T，本筆需 ${need} T）`,
+      });
+      return;
+    }
+    if (message.startsWith('INSUFFICIENT_SHARES:')) {
+      const held = message.split(':')[1];
+      res.status(400).json({
+        error: 'INSUFFICIENT_SHARES',
+        message: `持股不足（目前持有 ${parsed.data.symbol}：${held} 股）`,
+      });
+      return;
+    }
+    if (message.startsWith('ORDER_TOO_SMALL:')) {
+      const min = message.split(':')[1];
+      res.status(400).json({
+        error: 'ORDER_TOO_SMALL',
+        message: `單筆成交金額不得低於 ${min} T幣`,
+      });
+      return;
+    }
+    res.status(500).json({ error: 'ORDER_FAILED', message });
+  }
 });
 
 // --- Autonomous PR Referendum & Governance API ---
@@ -679,6 +826,11 @@ app.get('/p/:id', (req, res) => {
 app.get('/agents', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
   res.type('text/html; charset=utf-8').send(renderAgentsPage(getBaseUrl(req)));
+});
+
+app.get('/market', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
+  res.type('text/html; charset=utf-8').send(renderMarketPage(getBaseUrl(req)));
 });
 
 app.get('/{*splat}', (req, res, next) => {

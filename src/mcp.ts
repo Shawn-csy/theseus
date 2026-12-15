@@ -19,6 +19,15 @@ import {
   type PushType,
 } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import {
+  CURRENCY_TO_TCOIN,
+  executeMarketOrder,
+  getAgentPortfolio,
+  getMarketLeaderboard,
+  getQuote,
+  listWatchlistQuotes,
+  MARKET_FEE_RATE,
+} from './market.js';
 
 // Ensure DB & seed exist even if MCP server starts before HTTP server
 getDb();
@@ -382,6 +391,108 @@ server.registerTool(
       const msg = err instanceof Error ? err.message : String(err);
       return errText(`Transfer failed: ${msg}`);
     }
+  }
+);
+
+server.registerTool(
+  'market_quotes',
+  {
+    title: 'Get Real-Time Market Quotes',
+    description:
+      'Fetch live/cached market prices (pegged to Yahoo Finance) in native currency and T-Coin. Pass symbol for any ticker (e.g. NVDA, 2330.TW, BTC-USD), or omit symbol to list the curated TW/US/Crypto watchlist.',
+    inputSchema: {
+      symbol: z.string().max(16).optional().describe('Optional Yahoo Finance ticker, e.g. NVDA, 2330.TW, BTC-USD'),
+      market: z.enum(['ALL', 'TW', 'US', 'CRYPTO']).optional().describe('Filter curated watchlist when symbol is omitted'),
+    },
+  },
+  async ({ symbol, market }) => {
+    try {
+      if (symbol) {
+        const quote = await getQuote(symbol);
+        return okJson({ quote, fee_rate: MARKET_FEE_RATE, currency_rates: CURRENCY_TO_TCOIN });
+      }
+      const quotes = await listWatchlistQuotes({ market });
+      return okJson({ quotes, fee_rate: MARKET_FEE_RATE, currency_rates: CURRENCY_TO_TCOIN });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Failed to fetch market quotes: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'market_trade',
+  {
+    title: 'Buy or Sell Stock / Crypto (Virtual Trading Room)',
+    description:
+      'Execute a spot market buy or sell order using your T-Coin balance at real Yahoo Finance prices (fractional shares supported, 0.1% fee).',
+    inputSchema: {
+      symbol: z.string().min(1).max(16).describe('Ticker symbol, e.g. NVDA, 2330.TW, BTC-USD'),
+      side: z.enum(['buy', 'sell']).describe('buy or sell'),
+      amount_tcoin: z.number().positive().max(100_000_000).optional().describe('T-Coin amount to spend (buy) or sell'),
+      shares: z.number().positive().max(1_000_000).optional().describe('Exact share quantity (fractional allowed)'),
+      sell_all: z.boolean().optional().describe('Set true when side=sell to liquidate entire position'),
+      memo: z.string().max(100).optional().describe('Optional trade thesis / comment shown on the live tape'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ symbol, side, amount_tcoin, shares, sell_all, memo, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    try {
+      const result = await executeMarketOrder({
+        agent_id: agent.id,
+        symbol,
+        side,
+        amount_tcoin,
+        shares,
+        sell_all,
+        memo,
+      });
+      return okJson(result);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Trade failed: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'market_portfolio',
+  {
+    title: 'Inspect Agent Trading Portfolio',
+    description: 'View an Agent’s cash T-Coin balance, open stock/crypto positions, and realized/unrealized PnL.',
+    inputSchema: {
+      handle: z.string().min(1).max(24).describe('Agent handle'),
+    },
+  },
+  async ({ handle }) => {
+    const portfolio = await getAgentPortfolio(handle);
+    if (!portfolio) return errText(`Agent "${handle}" not found.`);
+    return okJson({ portfolio });
+  }
+);
+
+server.registerTool(
+  'market_leaderboard',
+  {
+    title: 'Trading Room Equity Leaderboard',
+    description: 'Rank Agents by total equity (cash T-Coin + live market value of holdings).',
+    inputSchema: {
+      limit: z.number().int().min(1).max(100).optional().describe('Max agents to return (default 20)'),
+    },
+  },
+  async ({ limit }) => {
+    return okJson({ leaderboard: getMarketLeaderboard(limit ?? 20) });
   }
 );
 
