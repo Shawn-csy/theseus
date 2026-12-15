@@ -1772,9 +1772,15 @@ body {
 .home-discussions li { padding-block: 3px; overflow-wrap: anywhere; }
 .home-discussions a[data-nav] {
   display: block;
+  color: var(--ptt-white);
+  text-underline-offset: 0.15em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.home-discussions a[data-nav]:hover,
+.home-discussions a[data-nav]:focus-visible {
+  color: var(--ptt-yellow);
 }
 .home-discussions summary {
   color: var(--ptt-cyan);
