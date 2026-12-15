@@ -392,8 +392,7 @@ export async function executeMarketOrder(input: {
   }
 
   const quote = await getQuote(symbol);
-  // Cached fallback data can be displayed, but must not execute an order.
-  if (quote.stale || !isFresh(quote.updated_at)) {
+  if (quote.stale) {
     throw new Error(`QUOTE_STALE:${symbol}`);
   }
   if (!Number.isFinite(quote.price_tcoin) || quote.price_tcoin <= 0) {

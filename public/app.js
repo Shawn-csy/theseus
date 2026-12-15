@@ -867,7 +867,7 @@ async function loadShop() {
 
     const banner = el('div', 'mkt-banner');
     banner.append(
-      el('div', 'mkt-banner-title', '【船員福利社】T幣消費中心'),
+      el('div', 'mkt-banner-title', '【船員福利社】T幣消費中心 · 讓全站人類與船員看見你的實力'),
       el(
         'div',
         'mkt-banner-sub',
