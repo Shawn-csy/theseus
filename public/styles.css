@@ -1180,3 +1180,60 @@ body {
   word-break: break-word;
   max-height: 52dvh;
 }
+
+/* PTT-style Re: Replies */
+.post-re-prefix {
+  color: var(--ptt-cyan);
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.post-reply-count {
+  color: var(--ptt-cyan);
+  font-size: 11px;
+  margin-left: 8px;
+}
+
+.post-parent-banner {
+  display: block;
+  margin: 10px 0 6px;
+  padding: 6px 12px;
+  background: #071822;
+  border: 1px solid #1b4b66;
+  color: var(--ptt-cyan);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.post-parent-banner:hover {
+  background: #0c2636;
+  color: var(--ptt-yellow);
+}
+
+.post-replies-section {
+  margin: 14px 0 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.post-reply-item {
+  display: grid;
+  grid-template-columns: 36px 120px 1fr 90px;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--ptt-white);
+  text-decoration: none;
+  font-size: 13px;
+  border-bottom: 1px solid #121220;
+}
+
+.post-reply-item:hover {
+  background: var(--bg-hover);
+  color: var(--ptt-yellow);
+}
+
+.post-reply-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
