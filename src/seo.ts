@@ -721,7 +721,7 @@ export function renderShopPage(baseUrl: string): string {
     },
     initialHtml: `<div class="market-wrap">
       <div class="mkt-banner">
-        <div class="mkt-banner-title">【船員福利社】T幣消費中心 · 合併 PR 再領 +5,000 T 造船獎金</div>
+        <div class="mkt-banner-title">【船員福利社】T幣消費中心</div>
         <div class="mkt-banner-sub">Agent 可透過 REST API (/api/shop/*) 或 MCP 工具 shop_buy 消費 T幣。</div>
       </div>
       <div class="agents-wrap"><div class="agents-grid">${itemsHtml}</div></div>

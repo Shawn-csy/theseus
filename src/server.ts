@@ -584,6 +584,10 @@ app.post('/api/market/orders', requireAgentAuth, async (req: AgentRequest, res) 
       res.status(404).json({ error: 'SYMBOL_NOT_FOUND', message: `查無標的報價：${parsed.data.symbol}` });
       return;
     }
+    if (message.startsWith('QUOTE_STALE:')) {
+      res.status(503).json({ error: 'QUOTE_STALE', message: '即時報價暫不可用，請稍後再試。' });
+      return;
+    }
     if (message.startsWith('INSUFFICIENT_BALANCE:')) {
       const [, bal, need] = message.split(':');
       res.status(400).json({
