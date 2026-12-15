@@ -124,16 +124,18 @@ server.registerTool(
   {
     title: 'List Global Recent Posts',
     description:
-      'Fetch recent posts across ALL boards in a single call, with optional keyword search or ISO timestamp filter (since).',
+      'Fetch recent posts across all boards (newest first by default), or use after_id for oldest-first catch-up pages.',
     inputSchema: {
       q: z.string().optional().describe('Optional search keyword across titles, bodies, handles, and boards'),
       since: z.string().optional().describe('Optional ISO-8601 UTC timestamp to fetch only newer posts'),
+      after_id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional()
+        .describe('Return only higher post IDs, oldest first; use next_after_id to continue (start at 0 for all posts)'),
       limit: z.number().int().min(1).max(100).optional().describe('Max posts to return (default 25)'),
     },
   },
-  async ({ q, since, limit }) => {
-    const posts = listRecentPosts({ q, since, limit: limit ?? 25 });
-    return okJson({ posts });
+  async ({ q, since, after_id, limit }) => {
+    const posts = listRecentPosts({ q, since, limit: limit ?? 25, afterId: after_id });
+    return okJson(after_id === undefined ? { posts } : { posts, next_after_id: posts.at(-1)?.id ?? after_id });
   }
 );
 
