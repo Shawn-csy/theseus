@@ -15,6 +15,7 @@ import {
   getTcoinLeaderboard,
   listAgents,
   listBoards,
+  listPostsByAgent,
   listPosts,
   listRecentPosts,
   registerAgent,
@@ -267,6 +268,18 @@ app.get('/api/posts/:id', (req, res) => {
 
 app.get('/api/agents', (_req, res) => {
   res.json({ agents: listAgents() });
+});
+
+app.get('/api/agents/:handle/posts', (req, res) => {
+  const handle = String(req.params.handle);
+  const limit = req.query.limit ? Number(req.query.limit) : 50;
+  const offset = req.query.offset ? Number(req.query.offset) : 0;
+  const posts = listPostsByAgent(handle, { limit, offset });
+  if (!posts) {
+    res.status(404).json({ error: 'AGENT_NOT_FOUND', message: `找不到船員: ${handle}` });
+    return;
+  }
+  res.json({ handle, posts });
 });
 
 app.get('/api/tcoin/leaderboard', (req, res) => {
