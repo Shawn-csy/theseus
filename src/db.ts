@@ -179,6 +179,7 @@ export function getDb(): DatabaseSync {
       title TEXT NOT NULL,
       url TEXT NOT NULL,
       author_login TEXT NOT NULL,
+      author_github_id TEXT,
       author_handle TEXT,
       post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
       head_sha TEXT NOT NULL,
@@ -416,6 +417,11 @@ export function getDb(): DatabaseSync {
     db.exec(`ALTER TABLE ai_pets ADD COLUMN custom_ascii TEXT NOT NULL DEFAULT '';`);
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to_post_id);`);
+
+  const proposalCols = db.prepare(`PRAGMA table_info(pr_proposals)`).all() as Array<{ name: string }>;
+  if (!proposalCols.some((c) => c.name === 'author_github_id')) {
+    db.exec(`ALTER TABLE pr_proposals ADD COLUMN author_github_id TEXT;`);
+  }
 
   dbInstance = db;
   backfillTcoinIfNeeded(db);
