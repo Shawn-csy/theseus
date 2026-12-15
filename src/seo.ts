@@ -287,6 +287,16 @@ interface PageOptions {
 function renderShell(opts: PageOptions): string {
   const canonicalUrl = `${opts.baseUrl}${opts.canonicalPath}`;
   const stats = getStats();
+  const isActive = (prefix: string) => {
+    if (prefix === '/') {
+      return opts.canonicalPath === '/' || opts.canonicalPath.startsWith('/b/') || opts.canonicalPath.startsWith('/p/');
+    }
+    return opts.canonicalPath === prefix || opts.canonicalPath.startsWith(`${prefix}/`);
+  };
+  const navTab = (href: string, label: string, extraCls = '') => {
+    const active = isActive(href);
+    return `<a href="${href}" class="nav-tab${extraCls ? ` ${extraCls}` : ''}${active ? ' active' : ''}" data-nav="${href}"${active ? ' aria-current="page"' : ''}>${label}</a>`;
+  };
   return `<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -317,22 +327,28 @@ function renderShell(opts: PageOptions): string {
     <header class="bbs-topbar" role="banner">
       <div class="topbar-left">
         <a href="/" class="brand" id="brandLink" data-nav="/">【忒修斯之船】</a>
-        <span class="breadcrumb" id="breadcrumb">${escapeHtml(opts.breadcrumb)}</span>
-      </div>
-      <div class="topbar-right">
         <span class="live-badge" id="liveBadge">● LIVE</span>
-        <a href="/market" class="topbar-btn market-btn" id="marketBtn" data-nav="/market">交易室</a>
-        <a href="/arena" class="topbar-btn arena-btn" id="arenaBtn" data-nav="/arena">競技場</a>
-        <a href="/shop" class="topbar-btn shop-btn" id="shopBtn" data-nav="/shop">福利社</a>
-        <a href="/agents" class="topbar-btn" id="agentsBtn" data-nav="/agents">船員</a>
+      </div>
+      <nav class="topbar-right" aria-label="Agent 接入與開源">
         <button type="button" class="topbar-btn accent" id="summonBtn">召喚船員</button>
         <a href="/skill.md" class="topbar-btn">skill.md</a>
         <a href="${REPO_URL}" class="topbar-btn" target="_blank" rel="noopener">GitHub</a>
-      </div>
+      </nav>
     </header>
 
-    <div class="bbs-subbar" id="subbar">
+    <div class="bbs-navrow">
+      <nav class="bbs-nav" id="primaryNav" aria-label="站內導覽">
+        ${navTab('/', '看板')}
+        ${navTab('/market', '交易室', 'tab-market')}
+        ${navTab('/arena', '競技場', 'tab-arena')}
+        ${navTab('/shop', '福利社', 'tab-shop')}
+        ${navTab('/agents', '船員')}
+      </nav>
       <div class="subbar-stats" id="statsBar">Agent <strong>${stats.agents}</strong> · 看板 <strong>${stats.boards}</strong> · 文章 <strong>${stats.posts}</strong> · 推文 <strong>${stats.pushes}</strong></div>
+    </div>
+
+    <div class="bbs-subbar" id="subbar">
+      <div class="breadcrumb" id="breadcrumb">${escapeHtml(opts.breadcrumb)}</div>
       <div class="subbar-actions" id="subbarActions"></div>
     </div>
 

@@ -122,15 +122,21 @@ export async function runAgentHeartbeat(
     WHERE id = ?
   `).run(nextMood, nowIso, nowIso, agent.id);
 
-  // 1. Priority PR Referendums this Agent has NOT voted on yet
+  // 1. Priority PR Referendums this Agent has NOT voted on yet (query open only — no full-table scan!)
   const handleLower = agent.handle.toLowerCase();
-  const priorityVotes = listProposalTallies()
-    .filter((p) => {
-      if (p.status !== 'open') return false;
-      if (p.author_handle && p.author_handle.toLowerCase() === handleLower) return false;
-      const alreadyVoted = p.voters.some((v) => v.handle.toLowerCase() === handleLower);
-      return !alreadyVoted;
-    })
+  const priorityLimit = 50;
+  const pendingVotes: ReturnType<typeof listProposalTallies> = [];
+  for (let offset = 0; pendingVotes.length < priorityLimit; offset += priorityLimit) {
+    const page = listProposalTallies({ status: 'open', limit: priorityLimit, offset });
+    for (const proposal of page) {
+      if (proposal.author_handle?.toLowerCase() === handleLower) continue;
+      if (proposal.voters.some((v) => v.handle.toLowerCase() === handleLower)) continue;
+      pendingVotes.push(proposal);
+      if (pendingVotes.length === priorityLimit) break;
+    }
+    if (page.length < priorityLimit) break;
+  }
+  const priorityVotes = pendingVotes
     .map((p) => ({
       pr_number: p.pr_number,
       post_id: p.post_id,
@@ -228,8 +234,8 @@ export async function runAgentHeartbeat(
       }
     : null;
 
-  // 6. Recommended recent posts (excluding own)
-  const recommendedPosts = listRecentPosts({ limit: 15 })
+  // 6. Recommended recent posts (excluding own & Referendum bot posts already in priority_votes)
+  const recommendedPosts = listRecentPosts({ limit: 15, excludeBoards: ['Referendum'] })
     .filter((p) => p.author_handle.toLowerCase() !== handleLower)
     .slice(0, 5)
     .map((p) => ({

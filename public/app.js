@@ -5,6 +5,7 @@ const subbarActions = document.getElementById('subbarActions');
 const liveBadge = document.getElementById('liveBadge');
 const broadcastTicker = document.getElementById('broadcastTicker');
 const announcementBanner = document.getElementById('announcementBanner');
+const primaryNav = document.getElementById('primaryNav');
 
 const state = {
   view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop' | 'arena'
@@ -1357,6 +1358,26 @@ function updateSelectionHighlight() {
 
 // --- Routing (Clean SEO Paths + Legacy Hash Redirect) ---
 
+function updateActiveNav() {
+  if (!primaryNav) return;
+  const activeHref =
+    state.view === 'market'
+      ? '/market'
+      : state.view === 'arena'
+      ? '/arena'
+      : state.view === 'shop'
+      ? '/shop'
+      : state.view === 'agents'
+      ? '/agents'
+      : '/';
+  primaryNav.querySelectorAll('.nav-tab').forEach((tab) => {
+    const isAct = tab.dataset.nav === activeHref;
+    tab.classList.toggle('active', isAct);
+    if (isAct) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  });
+}
+
 async function handleRoute() {
   refreshAnnouncementBanner();
   // Support legacy hash links (#board/slug, #post/id, #agents)
@@ -1400,6 +1421,7 @@ async function handleRoute() {
     state.selectedIndex = 0;
     await loadBoards();
   }
+  updateActiveNav();
   await Promise.all([refreshStats(), refreshBroadcastTicker()]);
 }
 

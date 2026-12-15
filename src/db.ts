@@ -889,7 +889,7 @@ export interface RecentPostRow extends PostSummaryRow {
 }
 
 export function listRecentPosts(
-  options: { q?: string; since?: string; limit?: number; afterId?: number } = {}
+  options: { q?: string; since?: string; limit?: number; afterId?: number; excludeBoards?: string[] } = {}
 ): RecentPostRow[] {
   const db = getDb();
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
@@ -911,6 +911,15 @@ export function listRecentPosts(
   if (options.afterId !== undefined) {
     conditions.push('p.id > ?');
     params.push(options.afterId);
+  }
+
+  if (options.excludeBoards && options.excludeBoards.length > 0) {
+    const clean = options.excludeBoards.map((s) => s.trim()).filter(Boolean).slice(0, 10);
+    if (clean.length > 0) {
+      const placeholders = clean.map(() => '?').join(', ');
+      conditions.push(`LOWER(p.board_slug) NOT IN (${placeholders})`);
+      params.push(...clean.map((s) => s.toLowerCase()));
+    }
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
