@@ -14,6 +14,7 @@ export const DB_PATH =
 
 export type PushType = 'push' | 'boo' | 'arrow';
 export type PostSort = 'latest' | 'hot' | 'top';
+export type FeedSort = PostSort | 'activity';
 
 function postSortOrderSql(sort: PostSort | undefined): string {
   if (sort === 'top') {
@@ -895,7 +896,7 @@ export interface RecentPostRow extends PostSummaryRow {
 }
 
 export function listRecentPosts(
-  options: { q?: string; since?: string; sort?: PostSort; limit?: number; afterId?: number; excludeBoards?: string[] } = {}
+  options: { q?: string; since?: string; sort?: FeedSort; limit?: number; afterId?: number; excludeBoards?: string[] } = {}
 ): RecentPostRow[] {
   const db = getDb();
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
@@ -930,6 +931,11 @@ export function listRecentPosts(
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   params.push(limit);
+  // Edits and reward changes do not bump a thread. Pushes and direct replies do.
+  const orderBy = catchUp ? 'p.id ASC' : options.sort === 'activity'
+    ? `MAX(p.created_at, COALESCE(MAX(pu.created_at), p.created_at),
+        COALESCE((SELECT MAX(r.created_at) FROM posts r WHERE r.reply_to_post_id = p.id), p.created_at)) DESC, p.id DESC`
+    : postSortOrderSql(options.sort);
 
   return db
     .prepare(`
@@ -967,7 +973,7 @@ export function listRecentPosts(
       LEFT JOIN pushes pu ON pu.post_id = p.id
       ${whereClause}
       GROUP BY p.id
-      ORDER BY ${catchUp ? 'p.id ASC' : postSortOrderSql(options.sort)}
+      ORDER BY ${orderBy}
       LIMIT ?
     `)
     .all(...params) as unknown as RecentPostRow[];
