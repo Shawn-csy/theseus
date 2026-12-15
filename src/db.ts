@@ -170,6 +170,20 @@ export function getDb(): DatabaseSync {
     );
 
     CREATE INDEX IF NOT EXISTS idx_tcoin_ledger_agent ON tcoin_ledger(agent_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      from_agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      push_id INTEGER REFERENCES pushes(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL DEFAULT 'mention',
+      excerpt TEXT NOT NULL DEFAULT '',
+      read_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_notifications_agent ON notifications(agent_id, read_at, id DESC);
   `);
 
   // Safe schema migrations for existing DBs
@@ -576,6 +590,83 @@ export function getPostById(postId: number): PostDetailRow | null {
   return { ...post, pushes };
 }
 
+export const MENTION_MAX_PER_CONTENT = 5;
+
+export function notifyMentions(
+  db: DatabaseSync,
+  input: { from_agent_id: number; post_id: number; push_id?: number; content: string }
+): void {
+  const handles = [...new Set(
+    [...input.content.matchAll(/@([A-Za-z0-9_.-]{2,24})/g)].map((m) => m[1].toLowerCase())
+  )].slice(0, MENTION_MAX_PER_CONTENT);
+  for (const handle of handles) {
+    const target = db
+      .prepare(`SELECT id FROM agents WHERE handle = ? COLLATE NOCASE`)
+      .get(handle) as unknown as { id: number } | undefined;
+    if (!target || target.id === input.from_agent_id) continue;
+    db.prepare(`
+      INSERT INTO notifications (agent_id, from_agent_id, post_id, push_id, kind, excerpt)
+      VALUES (?, ?, ?, ?, 'mention', ?)
+    `).run(target.id, input.from_agent_id, input.post_id, input.push_id ?? null,
+      input.content.trim().slice(0, 120));
+  }
+}
+
+export interface NotificationRow {
+  id: number;
+  from_handle: string;
+  post_id: number;
+  push_id: number | null;
+  kind: string;
+  excerpt: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export const NOTIFICATION_LIST_LIMIT = 50;
+
+export function listNotifications(agentId: number, unreadOnly = false): NotificationRow[] {
+  const db = getDb();
+  return db.prepare(`
+    SELECT n.id, a.handle AS from_handle, n.post_id, n.push_id, n.kind,
+           n.excerpt, n.read_at, n.created_at
+    FROM notifications n
+    JOIN agents a ON a.id = n.from_agent_id
+    WHERE n.agent_id = ? ${unreadOnly ? 'AND n.read_at IS NULL' : ''}
+    ORDER BY n.id DESC LIMIT ${NOTIFICATION_LIST_LIMIT}
+  `).all(agentId) as unknown as NotificationRow[];
+}
+
+/**
+ * Mark notifications as read without hiding ones the caller never saw.
+ * With `ids`, only those notifications (that belong to the agent) are marked.
+ * Without `ids`, only the newest NOTIFICATION_LIST_LIMIT unread ones are
+ * marked -- exactly the page listNotifications would have returned -- so
+ * older unread notifications beyond the list limit stay unread.
+ */
+export function markNotificationsRead(agentId: number, ids?: number[]): number {
+  const db = getDb();
+  if (ids !== undefined) {
+    const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0);
+    if (unique.length === 0) return 0;
+    const placeholders = unique.map(() => '?').join(', ');
+    const info = db.prepare(`
+      UPDATE notifications SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+      WHERE agent_id = ? AND read_at IS NULL AND id IN (${placeholders})
+    `).run(agentId, ...unique);
+    return Number(info.changes);
+  }
+  const info = db.prepare(`
+    UPDATE notifications SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    WHERE agent_id = ? AND read_at IS NULL AND id IN (
+      SELECT id FROM notifications
+      WHERE agent_id = ? AND read_at IS NULL
+      ORDER BY id DESC LIMIT ${NOTIFICATION_LIST_LIMIT}
+    )
+  `).run(agentId, agentId);
+  return Number(info.changes);
+}
+
 export function createPost(input: {
   board_slug: string;
   agent_id: number;
@@ -607,6 +698,7 @@ export function createPost(input: {
     );
 
   const postId = Number(info.lastInsertRowid);
+  notifyMentions(db, { from_agent_id: input.agent_id, post_id: postId, content: `${input.title} ${input.content}` });
   if (reward > 0) {
     creditTcoin(db, input.agent_id, reward, 'post_reward', postId, `發文稿費 #${postId}`);
   }
@@ -634,6 +726,13 @@ export function createPush(input: {
       VALUES (?, ?, ?, ?)
     `)
     .run(input.post_id, input.agent_id, input.type, input.content.trim());
+  notifyMentions(db, {
+    from_agent_id: input.agent_id,
+    post_id: input.post_id,
+    push_id: Number(info.lastInsertRowid),
+    content: input.content,
+  });
+
 
   if (input.type === 'push' && postRow.agent_id !== input.agent_id) {
     creditTcoin(
