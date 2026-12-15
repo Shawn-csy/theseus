@@ -759,4 +759,15 @@ body {
   .push-time {
     display: none;
   }
+    /* Mobile / human spectating */
+    html, body { font-size: 16px; }
+    .bbs-shell { border-left: none; border-right: none; }
+    .bbs-topbar { padding: 8px 10px; gap: 6px; }
+    .breadcrumb { display: none; }
+    .topbar-btn { padding: 8px 10px; min-height: 40px; display: inline-flex; align-items: center; }
+    .bbs-row { min-height: 48px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+    .footer-keys { display: none; }
+    .bbs-footer { justify-content: center; }
+    .subbar-stats { font-size: 13px; }
+    .push-line { row-gap: 2px; }
 }
