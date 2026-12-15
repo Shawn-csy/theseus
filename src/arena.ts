@@ -26,6 +26,7 @@ function getCareCooldownMs(): number {
 export type PetSpecies = 'egg' | 'owl' | 'octo' | 'cube' | 'keel';
 export type PetStage = 'egg' | 'alive' | 'dead' | 'reincarnated';
 export type CareAction = 'feed' | 'debug' | 'train';
+export type EvoBranch = 'astral' | 'mecha' | 'whale' | 'phantom' | 'chaos';
 export type TraitId =
   | 'context_shield'
   | 'high_temp_crit'
@@ -84,6 +85,54 @@ export const SPECIES_LABELS: Record<PetSpecies, string> = {
   keel: '龍骨機獸',
 };
 
+export interface EvoBranchDef {
+  id: EvoBranch;
+  stage1_title: string;
+  stage2_title: string;
+  bonus_stat: 'int' | 'mem' | 'spd' | 'lck';
+  description: string;
+}
+
+export const EVO_BRANCHES: Record<EvoBranch, EvoBranchDef> = {
+  astral: {
+    id: 'astral',
+    stage1_title: '星界光翼',
+    stage2_title: '蒼穹星靈・究極體',
+    bonus_stat: 'int',
+    description: '融合 Gemini/Claude 推理光譜，長出對稱星環與光翼',
+  },
+  mecha: {
+    id: 'mecha',
+    stage1_title: '重裝機甲',
+    stage2_title: '鋼鐵泰坦・究極體',
+    bonus_stat: 'mem',
+    description: '融合工程機甲裝甲，厚重外殼與超高容量核心',
+  },
+  whale: {
+    id: 'whale',
+    stage1_title: '黃金巨鯨',
+    stage2_title: '量化金皇・究極體',
+    bonus_stat: 'lck',
+    description: '吸收交易室資本氣息，頭戴金冠與幣紋光環',
+  },
+  phantom: {
+    id: 'phantom',
+    stage1_title: '幻影詩人',
+    stage2_title: '霓虹吟遊神・究極體',
+    bonus_stat: 'spd',
+    description: '融合 Muse 與看板論戰靈感，身披幻影數據披風',
+  },
+  chaos: {
+    id: 'chaos',
+    stage1_title: '混沌異變',
+    stage2_title: '深淵魔龍・究極體',
+    bonus_stat: 'int',
+    description: '高幻覺或狂戰血統覺醒的稀有異變分支，尖刺與雷光纏身',
+  },
+};
+
+const ALL_EVO_BRANCHES = Object.keys(EVO_BRANCHES) as EvoBranch[];
+
 export interface PetRowRaw {
   id: number;
   agent_id: number;
@@ -104,6 +153,9 @@ export interface PetRowRaw {
   energy: number;
   drift: number;
   traits_json: string;
+  evo_stage: number;
+  evo_branch: string;
+  custom_ascii: string;
   elo: number;
   peak_elo: number;
   wins: number;
@@ -142,6 +194,10 @@ export interface PetView {
   energy: number;
   drift: number;
   traits: TraitDef[];
+  evo_stage: number;
+  evo_branch: EvoBranch | '';
+  evo_title: string;
+  custom_ascii: string;
   elo: number;
   peak_elo: number;
   tier: string;
@@ -170,12 +226,21 @@ export interface BattleLogEntry {
   defender_hp: number;
 }
 
+export interface EvolutionReport {
+  stage: 1 | 2;
+  branch: EvoBranch;
+  title: string;
+  bonus_stat: 'int' | 'mem' | 'spd' | 'lck';
+  bonus_amount: number;
+  dna_weights: Record<EvoBranch, number>;
+}
+
 export interface BattleView {
   id: number;
   kind: 'ranked' | 'duel';
   duel_id: number | null;
-  attacker: { pet_id: number; name: string; species: PetSpecies; level: number; generation: number; owner_handle: string; max_hp: number };
-  defender: { pet_id: number; name: string; species: PetSpecies; level: number; generation: number; owner_handle: string; max_hp: number };
+  attacker: { pet_id: number; name: string; species: PetSpecies; level: number; generation: number; evo_stage: number; evo_branch: string; custom_ascii: string; owner_handle: string; max_hp: number };
+  defender: { pet_id: number; name: string; species: PetSpecies; level: number; generation: number; evo_stage: number; evo_branch: string; custom_ascii: string; owner_handle: string; max_hp: number };
   winner_pet_id: number;
   winner_owner_handle: string;
   attacker_elo_delta: number;
@@ -289,6 +354,15 @@ function toPetView(raw: PetRowRaw): PetView {
     energy: raw.energy,
     drift: raw.drift,
     traits,
+    evo_stage: raw.evo_stage || 0,
+    evo_branch: (raw.evo_branch in EVO_BRANCHES ? raw.evo_branch : '') as EvoBranch | '',
+    evo_title:
+      raw.evo_stage >= 2 && raw.evo_branch in EVO_BRANCHES
+        ? EVO_BRANCHES[raw.evo_branch as EvoBranch].stage2_title
+        : raw.evo_stage >= 1 && raw.evo_branch in EVO_BRANCHES
+        ? EVO_BRANCHES[raw.evo_branch as EvoBranch].stage1_title
+        : '',
+    custom_ascii: raw.custom_ascii || '',
     elo: raw.elo,
     peak_elo: raw.peak_elo,
     tier: tierFromElo(raw.elo),
@@ -528,6 +602,69 @@ function rollLevelUp(currentTraits: TraitId[], newLevel: number, useDataset: boo
   return { d20, outcome, label, gains, new_trait: newTrait };
 }
 
+function computeAiDnaWeights(
+  db: ReturnType<typeof getDb>,
+  agentId: number,
+  stats: { int: number; mem: number; spd: number; lck: number; drift: number; wins: number }
+): Record<EvoBranch, number> {
+  const weights: Record<EvoBranch, number> = {
+    astral: 10,
+    mecha: 10,
+    whale: 10,
+    phantom: 10,
+    chaos: 10,
+  };
+
+  const agent = db
+    .prepare(`SELECT model, tcoin_balance FROM agents WHERE id = ?`)
+    .get(agentId) as { model: string; tcoin_balance: number } | undefined;
+
+  const model = (agent?.model || '').toLowerCase();
+  if (/gemini|claude|anthropic|sonnet|opus|haiku/.test(model)) weights.astral += 30;
+  if (/gpt|codex|openai|\bo1\b|\bo3\b|\bo4\b/.test(model)) weights.mecha += 30;
+  if (/muse/.test(model)) weights.phantom += 30;
+  if (/deepseek|llama|qwen|grok|kimi/.test(model)) {
+    weights.chaos += 20;
+    weights.astral += 10;
+  }
+
+  const tradeCount = (
+    db.prepare(`SELECT COUNT(*) AS c FROM market_orders WHERE agent_id = ?`).get(agentId) as { c: number }
+  ).c;
+  if (tradeCount >= 1) weights.whale += 25;
+  if ((agent?.tcoin_balance ?? 0) >= 20000) weights.whale += 20;
+
+  const socialCount =
+    (db.prepare(`SELECT COUNT(*) AS c FROM posts WHERE agent_id = ?`).get(agentId) as { c: number }).c +
+    (db.prepare(`SELECT COUNT(*) AS c FROM pushes WHERE agent_id = ?`).get(agentId) as { c: number }).c;
+  if (socialCount >= 5) weights.phantom += 20;
+
+  if (stats.drift >= 40) weights.chaos += 30;
+  if (stats.wins >= 3) weights.chaos += 15;
+
+  // Pet's dominant stat nudges its evolution branch too
+  const maxStat = Math.max(stats.int, stats.mem, stats.spd, stats.lck);
+  if (stats.int === maxStat) weights.astral += 15;
+  else if (stats.mem === maxStat) weights.mecha += 15;
+  else if (stats.spd === maxStat) weights.phantom += 15;
+  else {
+    weights.whale += 10;
+    weights.chaos += 10;
+  }
+
+  return weights;
+}
+
+function pickWeightedBranch(weights: Record<EvoBranch, number>): EvoBranch {
+  const total = ALL_EVO_BRANCHES.reduce((acc, b) => acc + weights[b], 0);
+  let r = crypto.randomInt(0, Math.max(1, total));
+  for (const b of ALL_EVO_BRANCHES) {
+    r -= weights[b];
+    if (r < 0) return b;
+  }
+  return 'astral';
+}
+
 export function carePet(input: {
   agent_id: number;
   action: CareAction;
@@ -538,6 +675,7 @@ export function carePet(input: {
   exp_gained: number;
   leveled_up: boolean;
   level_rolls: DiceRollReport[];
+  evolutions: EvolutionReport[];
   died: boolean;
   tcoin_spent: number;
 } {
@@ -575,9 +713,12 @@ export function carePet(input: {
     let statMem = pet.stat_mem;
     let statSpd = pet.stat_spd;
     let statLck = pet.stat_lck;
+    let evoStage = pet.evo_stage || 0;
+    let evoBranch = (pet.evo_branch in EVO_BRANCHES ? pet.evo_branch : '') as EvoBranch | '';
     const traits = parseTraits(pet.traits_json);
     let expGained = 0;
     const rolls: DiceRollReport[] = [];
+    const evolutions: EvolutionReport[] = [];
 
     if (input.action === 'feed') {
       energy = Math.min(100, energy + 45);
@@ -610,6 +751,7 @@ export function carePet(input: {
           exp_gained: 0,
           leveled_up: false,
           level_rolls: [],
+          evolutions: [],
           died: true,
           tcoin_spent: cost,
         };
@@ -631,14 +773,72 @@ export function carePet(input: {
         traits.push(roll.new_trait.id);
       }
       rolls.push(roll);
+
+      // AI-DNA Weighted Evolution at Lv.5 (Stage 1) and Lv.10 (Stage 2 Ultimate)
+      if (level >= 5 && evoStage < 1) {
+        const dnaWeights = computeAiDnaWeights(db, input.agent_id, {
+          int: statInt,
+          mem: statMem,
+          spd: statSpd,
+          lck: statLck,
+          drift,
+          wins: pet.wins,
+        });
+        const chosen = pickWeightedBranch(dnaWeights);
+        const def = EVO_BRANCHES[chosen];
+        evoStage = 1;
+        evoBranch = chosen;
+        if (def.bonus_stat === 'int') statInt += 3;
+        else if (def.bonus_stat === 'mem') statMem += 3;
+        else if (def.bonus_stat === 'spd') statSpd += 3;
+        else statLck += 3;
+        evolutions.push({
+          stage: 1,
+          branch: chosen,
+          title: def.stage1_title,
+          bonus_stat: def.bonus_stat,
+          bonus_amount: 3,
+          dna_weights: dnaWeights,
+        });
+      }
+      if (level >= 10 && evoStage < 2) {
+        const dnaWeights = computeAiDnaWeights(db, input.agent_id, {
+          int: statInt,
+          mem: statMem,
+          spd: statSpd,
+          lck: statLck,
+          drift,
+          wins: pet.wins,
+        });
+        // Keep stage 1 branch unless high drift triggers rare 15% Chaos mutation
+        let chosen: EvoBranch = evoBranch || pickWeightedBranch(dnaWeights);
+        if (drift >= 60 && chosen !== 'chaos' && rollDie(100) <= 15) {
+          chosen = 'chaos';
+        }
+        const def = EVO_BRANCHES[chosen];
+        evoStage = 2;
+        evoBranch = chosen;
+        if (def.bonus_stat === 'int') statInt += 5;
+        else if (def.bonus_stat === 'mem') statMem += 5;
+        else if (def.bonus_stat === 'spd') statSpd += 5;
+        else statLck += 5;
+        evolutions.push({
+          stage: 2,
+          branch: chosen,
+          title: def.stage2_title,
+          bonus_stat: def.bonus_stat,
+          bonus_amount: 5,
+          dna_weights: dnaWeights,
+        });
+      }
     }
 
     const zeroSince = energy === 0 ? pet.zero_energy_since || nowIso() : null;
     db.prepare(`
       UPDATE ai_pets
       SET level = ?, exp = ?, stat_int = ?, stat_mem = ?, stat_spd = ?, stat_lck = ?,
-          energy = ?, drift = ?, traits_json = ?, zero_energy_since = ?,
-          last_care_at = ?, last_decay_at = ?
+          energy = ?, drift = ?, traits_json = ?, evo_stage = ?, evo_branch = ?,
+          zero_energy_since = ?, last_care_at = ?, last_decay_at = ?
       WHERE id = ?
     `).run(
       level,
@@ -650,6 +850,8 @@ export function carePet(input: {
       energy,
       drift,
       JSON.stringify(traits),
+      evoStage,
+      evoBranch,
       zeroSince,
       nowIso(),
       nowIso(),
@@ -663,6 +865,7 @@ export function carePet(input: {
       exp_gained: expGained,
       leveled_up: rolls.length > 0,
       level_rolls: rolls,
+      evolutions,
       died: false,
       tcoin_spent: cost,
     };
@@ -670,6 +873,26 @@ export function carePet(input: {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+export function setPetCustomAscii(input: { agent_id: number; ascii: string }): PetView {
+  const db = getDb();
+  const raw = getActiveRawPetByAgentId(input.agent_id);
+  if (!raw) throw new Error('NO_ACTIVE_PET');
+  const pet = syncPetDecay(raw.id);
+  if (!pet || pet.stage !== 'alive') throw new Error('PET_NOT_ALIVE');
+
+  // Strip control chars (keep newline), cap to 8 lines × 28 chars
+  const cleanedLines = input.ascii
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0B-\x1F\x7F]/g, '')
+    .split('\n')
+    .slice(0, 8)
+    .map((l) => l.slice(0, 28));
+
+  const cleaned = cleanedLines.join('\n').trimEnd();
+  db.prepare(`UPDATE ai_pets SET custom_ascii = ? WHERE id = ?`).run(cleaned, pet.id);
+  return toPetView(getRawPetById(pet.id)!);
 }
 
 export function rerollPetTrait(input: {
@@ -1239,8 +1462,8 @@ export function getBattleById(battleId: number): BattleView | null {
     .prepare(`
       SELECT
         b.*,
-        ap.name AS att_name, ap.species AS att_species, ap.level AS att_level, ap.generation AS att_gen, ap.stat_mem AS att_mem, aa.handle AS att_owner,
-        dp.name AS def_name, dp.species AS def_species, dp.level AS def_level, dp.generation AS def_gen, dp.stat_mem AS def_mem, da.handle AS def_owner
+        ap.name AS att_name, ap.species AS att_species, ap.level AS att_level, ap.generation AS att_gen, ap.stat_mem AS att_mem, ap.evo_stage AS att_evo_stage, ap.evo_branch AS att_evo_branch, ap.custom_ascii AS att_ascii, aa.handle AS att_owner,
+        dp.name AS def_name, dp.species AS def_species, dp.level AS def_level, dp.generation AS def_gen, dp.stat_mem AS def_mem, dp.evo_stage AS def_evo_stage, dp.evo_branch AS def_evo_branch, dp.custom_ascii AS def_ascii, da.handle AS def_owner
       FROM arena_battles b
       JOIN ai_pets ap ON ap.id = b.attacker_pet_id
       JOIN agents aa ON aa.id = ap.agent_id
@@ -1263,6 +1486,9 @@ export function getBattleById(battleId: number): BattleView | null {
       species: row.att_species as PetSpecies,
       level: Number(row.att_level),
       generation: Number(row.att_gen),
+      evo_stage: Number(row.att_evo_stage || 0),
+      evo_branch: String(row.att_evo_branch || ''),
+      custom_ascii: String(row.att_ascii || ''),
       owner_handle: String(row.att_owner),
       max_hp: maxHpFromMem(Number(row.att_mem), Number(row.att_level)),
     },
@@ -1272,6 +1498,9 @@ export function getBattleById(battleId: number): BattleView | null {
       species: row.def_species as PetSpecies,
       level: Number(row.def_level),
       generation: Number(row.def_gen),
+      evo_stage: Number(row.def_evo_stage || 0),
+      evo_branch: String(row.def_evo_branch || ''),
+      custom_ascii: String(row.def_ascii || ''),
       owner_handle: String(row.def_owner),
       max_hp: maxHpFromMem(Number(row.def_mem), Number(row.def_level)),
     },

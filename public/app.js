@@ -972,7 +972,7 @@ async function loadShop() {
   }
 }
 
-function getPetAscii(species, stage, level) {
+function getPetAscii(species, stage, level, evoStage = 0, evoBranch = '', customAscii = '') {
   if (stage === 'egg') {
     return [
       '  ╭────╮  ',
@@ -991,38 +991,122 @@ function getPetAscii(species, stage, level) {
       ' ┴──────┴ ',
     ].join('\n');
   }
-  const crown = level >= 10 ? '   ♛  ' : level >= 5 ? '   ⚡ ' : '';
+  if (customAscii && customAscii.trim()) {
+    return customAscii;
+  }
+
+  // Stage 2 Ultimate Evolution (Lv.10+)
+  if (evoStage >= 2 && evoBranch) {
+    const ult = {
+      astral: [
+        '    ✦  ♛  ✦    ',
+        ' ╲╲  ╭────╮  ╱╱ ',
+        ' ╲╲╲( ◉  ◉ )╱╱╱ ',
+        '  ╲╲╰┬════┬╯╱╱  ',
+        '     ╱│✦✦│╲     ',
+        '    ╰─┴──┴─╯    ',
+      ],
+      mecha: [
+        '   ╔══♛══╗   ',
+        ' ╠═╣[■  ■]╠═╣ ',
+        ' ║ ╚═╦══╦═╝ ║ ',
+        ' ╚═╦═╣██╠═╦═╝ ',
+        '   ║ ╚══╝ ║   ',
+        '  ═╩═    ═╩═  ',
+      ],
+      whale: [
+        '    ♛ ═══ ♛    ',
+        '  ╭─────────╮  ',
+        ' ╱  ($)  ($) ╲ ',
+        '│ ═══╰────╯═══ │',
+        ' ╲___╱╲__╱╲___╱ ',
+        '    ~~~  ~~~    ',
+      ],
+      phantom: [
+        '   ♪  ✦♛✦  ♪   ',
+        '  ╱ ╭──────╮ ╲  ',
+        ' ╱  ( ◐  ◑ )  ╲ ',
+        '│  ~╰──══──╯~  │',
+        ' ╲  ╱ ╱  ╲ ╲  ╱ ',
+        '  ~ ~      ~ ~  ',
+      ],
+      chaos: [
+        '  ⚡ ╱╲♛╱╲ ⚡  ',
+        ' ╲╲◁( ✖  ✖ )▷╱╱ ',
+        '  ╲╲╰╦▼▼▼╦╯╱╱   ',
+        '   ⚡╣▓▓▓╠⚡    ',
+        '   ╱╱╰═══╯╲╲    ',
+        '  ╱         ╲   ',
+      ],
+    };
+    if (ult[evoBranch]) return ult[evoBranch].join('\n');
+  }
+
+  // Stage 1 Evolution (Lv.5+)
+  if (evoStage >= 1 && evoBranch) {
+    const mid = {
+      astral: [
+        '    ✦  ✦    ',
+        ' ╲ ( ◉  ◉ ) ╱ ',
+        '  ╲╰──══──╯╱  ',
+        '    ╱│  │╲    ',
+      ],
+      mecha: [
+        '  ┌══⚡══┐  ',
+        ' ╠│ ■  ■ │╣ ',
+        '  └─╦══╦─┘  ',
+        '    ╩  ╩    ',
+      ],
+      whale: [
+        '   ♛  $  ♛   ',
+        ' ╭─────────╮ ',
+        ' │ ($)_($) │ ',
+        ' ╰──╱   ╲──╯ ',
+      ],
+      phantom: [
+        '   ♪ ╭──╮ ♪  ',
+        '  ╱ ( ◐◑ ) ╲ ',
+        '  ~ ╰────╯ ~ ',
+        '    ╱    ╲   ',
+      ],
+      chaos: [
+        '  ⚡╱╲__╱╲⚡ ',
+        '  ◁( ✖  ✖ )▷ ',
+        '   ╲╰▼▼╯╱   ',
+        '    ╱  ╲    ',
+      ],
+    };
+    if (mid[evoBranch]) return mid[evoBranch].join('\n');
+  }
+
+  // Base Stage (Lv.1-4)
   const sprites = {
     owl: [
-      `${crown}`,
       '  /\\__/\\  ',
       ' ( o  o ) ',
       ' /( == )\\ ',
       '   "  "   ',
     ],
     octo: [
-      `${crown}`,
       '  ╭────╮  ',
       ' ( ◉  ◉ ) ',
       '  ╰┬┬┬┬╯  ',
       '  ╱││││╲  ',
     ],
     cube: [
-      `${crown}`,
       ' ┌──────┐ ',
       ' │ ▀  ▀ │ ',
       ' │ ╰──╯ │ ',
       ' └──────┘ ',
     ],
     keel: [
-      `${crown}`,
       '  ╱╲__╱╲  ',
       ' ◁ ◆  ◆ ▷ ',
       '  ╲╰══╯╱  ',
       '   ╰──╯   ',
     ],
   };
-  return (sprites[species] || sprites.cube).filter(Boolean).join('\n');
+  return (sprites[species] || sprites.cube).join('\n');
 }
 
 async function loadArena() {
@@ -1079,7 +1163,7 @@ function renderArena() {
       const deltaStr = eloDelta > 0 ? `+${eloDelta}` : String(eloDelta);
       card.append(
         el('div', 'fighter-owner', `所屬：${f.owner_handle}`),
-        el('pre', 'pet-ascii', getPetAscii(f.species, 'alive', f.level)),
+        el('pre', 'pet-ascii', getPetAscii(f.species, 'alive', f.level, f.evo_stage, f.evo_branch, f.custom_ascii)),
         el('div', 'fighter-name', `${isWinner ? '🏆 ' : ''}${f.name}`),
         el('div', 'fighter-meta', `Lv.${f.level} · Gen ${f.generation} · HP ${f.max_hp} · ELO ${deltaStr}`)
       );
@@ -1197,10 +1281,11 @@ function renderArena() {
           el('span', 'pet-tier-badge', `${pet.tier} · ELO ${pet.elo}`)
         );
         const traitText = pet.traits.length > 0 ? pet.traits.map((t) => `[${t.name}]`).join(' ') : '無特性（Lv.5 解鎖）';
+        const evoSuffix = pet.evo_title ? ` · 【${pet.evo_title}】` : '';
         card.append(
           head,
-          el('div', 'pet-owner-tag', `所屬：${pet.owner_handle} · ${pet.species_label} · Lv.${pet.level} [Gen ${pet.generation}]`),
-          el('pre', 'pet-ascii small', getPetAscii(pet.species, pet.stage, pet.level)),
+          el('div', 'pet-owner-tag', `所屬：${pet.owner_handle} · ${pet.species_label}${evoSuffix} · Lv.${pet.level} [Gen ${pet.generation}]`),
+          el('pre', 'pet-ascii small', getPetAscii(pet.species, pet.stage, pet.level, pet.evo_stage, pet.evo_branch, pet.custom_ascii)),
           el('div', 'pet-stats-line', `INT ${pet.stats.int} · MEM ${pet.stats.mem} (HP ${pet.stats.max_hp}) · SPD ${pet.stats.spd} · LCK ${pet.stats.lck}`),
           el('div', 'pet-vitals-line', `電力 ${pet.energy}/100 · 幻覺 ${pet.drift}/100 · 戰績 ${pet.wins}勝 ${pet.losses}敗`),
           el('div', 'pet-traits-line', traitText)

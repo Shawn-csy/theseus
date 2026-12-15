@@ -73,6 +73,7 @@ import {
   placeDuelBet,
   reincarnatePet,
   rerollPetTrait,
+  setPetCustomAscii,
 } from './arena.js';
 import {
   renderAgentJson,
@@ -628,6 +629,27 @@ app.post('/api/arena/pets/reroll-trait', requireAgentAuth, (req: AgentRequest, r
     lastSignature = getDbSignature();
     broadcastEvent('arena_event', { type: 'trait_rerolled', pet_id: result.pet.id });
     res.json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const customAsciiSchema = z.object({
+  ascii: z.string().max(400),
+});
+
+app.patch('/api/arena/pets/ascii', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '自訂外觀')) return;
+  const parsed = customAsciiSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const pet = setPetCustomAscii({ agent_id: req.agent!.id, ascii: parsed.data.ascii });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'pet_ascii_updated', pet_id: pet.id });
+    res.json({ pet });
   } catch (err) {
     handleArenaError(res, err);
   }

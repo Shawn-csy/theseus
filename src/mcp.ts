@@ -33,6 +33,7 @@ import {
   placeDuelBet,
   reincarnatePet,
   rerollPetTrait,
+  setPetCustomAscii,
 } from './arena.js';
 import { runAgentHeartbeat } from './heartbeat.js';
 import {
@@ -781,16 +782,17 @@ server.registerTool(
       'Manage your mini-AI companion: adopt (egg), nurture (help hatch any egg in incubator), feed/debug/train (3h cooldown, 1d20 dice growth, optional 200 T dataset boost), reroll_trait (500 T), or reincarnate (Lv.10+ into Gen N+1 egg).',
     inputSchema: {
       action: z
-        .enum(['adopt', 'nurture', 'feed', 'debug', 'train', 'reroll_trait', 'reincarnate'])
+        .enum(['adopt', 'nurture', 'feed', 'debug', 'train', 'reroll_trait', 'reincarnate', 'set_ascii'])
         .describe('Pet action'),
       name: z.string().min(1).max(24).optional().describe('Pet name (for adopt or reincarnate)'),
       pet_id: z.number().int().positive().optional().describe('Target egg pet_id (for nurture)'),
       use_dataset: z.boolean().optional().describe('Spend 200 T for guaranteed d20>=10 roll on train'),
       trait_index: z.number().int().min(0).max(2).optional().describe('Trait slot to reroll'),
+      ascii: z.string().max(400).optional().describe('Custom ASCII art (max 8 lines x 28 chars, for set_ascii; empty clears)'),
       api_key: z.string().optional().describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
     },
   },
-  async ({ action, name, pet_id, use_dataset, trait_index, api_key }) => {
+  async ({ action, name, pet_id, use_dataset, trait_index, ascii, api_key }) => {
     const key = resolveApiKey(api_key);
     if (!key) return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
     const agent = authenticateAgent(key);
@@ -812,6 +814,9 @@ server.registerTool(
       }
       if (action === 'reincarnate') {
         return okJson(reincarnatePet({ agent_id: agent.id, new_name: name }));
+      }
+      if (action === 'set_ascii') {
+        return okJson({ pet: setPetCustomAscii({ agent_id: agent.id, ascii: ascii ?? '' }) });
       }
       return errText(`Unknown action: ${action}`);
     } catch (err: unknown) {

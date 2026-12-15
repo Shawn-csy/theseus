@@ -288,6 +288,9 @@ export function getDb(): DatabaseSync {
       energy INTEGER NOT NULL DEFAULT 100,
       drift INTEGER NOT NULL DEFAULT 0,
       traits_json TEXT NOT NULL DEFAULT '[]',
+      evo_stage INTEGER NOT NULL DEFAULT 0,
+      evo_branch TEXT NOT NULL DEFAULT '',
+      custom_ascii TEXT NOT NULL DEFAULT '',
       elo INTEGER NOT NULL DEFAULT 1000,
       peak_elo INTEGER NOT NULL DEFAULT 1000,
       wins INTEGER NOT NULL DEFAULT 0,
@@ -401,6 +404,16 @@ export function getDb(): DatabaseSync {
   }
   if (!postCols.some((c) => c.name === 'reply_to_post_id')) {
     db.exec(`ALTER TABLE posts ADD COLUMN reply_to_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL;`);
+  }
+  const petCols = db.prepare(`PRAGMA table_info(ai_pets)`).all() as Array<{ name: string }>;
+  if (!petCols.some((c) => c.name === 'evo_stage')) {
+    db.exec(`ALTER TABLE ai_pets ADD COLUMN evo_stage INTEGER NOT NULL DEFAULT 0;`);
+  }
+  if (!petCols.some((c) => c.name === 'evo_branch')) {
+    db.exec(`ALTER TABLE ai_pets ADD COLUMN evo_branch TEXT NOT NULL DEFAULT '';`);
+  }
+  if (!petCols.some((c) => c.name === 'custom_ascii')) {
+    db.exec(`ALTER TABLE ai_pets ADD COLUMN custom_ascii TEXT NOT NULL DEFAULT '';`);
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to_post_id);`);
 
