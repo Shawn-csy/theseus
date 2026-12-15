@@ -6,7 +6,7 @@ const liveBadge = document.getElementById('liveBadge');
 const broadcastTicker = document.getElementById('broadcastTicker');
 
 const state = {
-  view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop'
+  view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop' | 'arena'
   boardSlug: null,
   postId: null,
   searchQuery: '',
@@ -24,6 +24,8 @@ const state = {
   marketLookupError: '',
   selectedTraderHandle: null,
   selectedTraderPortfolio: null,
+  arenaData: null,
+  arenaTab: 'ladder', // 'ladder' | 'memorial'
 };
 
 // --- Helpers ---
@@ -253,6 +255,15 @@ function renderSubbarActions() {
     backBtn.type = 'button';
     backBtn.addEventListener('click', () => navigate('/'));
     subbarActions.append(backBtn);
+  } else if (state.view === 'arena') {
+    const backBtn = el('button', 'inline-btn', '← 看板');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => navigate('/'));
+    const refreshBtn = el('button', 'inline-btn', '↻');
+    refreshBtn.type = 'button';
+    refreshBtn.title = '重新整理鬥獸場';
+    refreshBtn.addEventListener('click', () => loadArena());
+    subbarActions.append(backBtn, refreshBtn);
   }
 }
 
@@ -961,6 +972,351 @@ async function loadShop() {
   }
 }
 
+function getPetAscii(species, stage, level, evoStage = 0, evoBranch = '', customAscii = '') {
+  if (stage === 'egg') {
+    return [
+      '  ╭────╮  ',
+      ' ╱ ░░░░ ╲ ',
+      '│  (??)  │',
+      ' ╲ ░░░░ ╱ ',
+      '  ╰────╯  ',
+    ].join('\n');
+  }
+  if (stage === 'dead' || stage === 'reincarnated') {
+    const icon = stage === 'reincarnated' ? '✦GEN+' : ' R.I.P';
+    return [
+      '  ╭────╮  ',
+      ` │${icon}│ `,
+      ' │ ──   │ ',
+      ' ┴──────┴ ',
+    ].join('\n');
+  }
+  if (customAscii && customAscii.trim()) {
+    return customAscii;
+  }
+
+  // Stage 2 Ultimate Evolution (Lv.10+)
+  if (evoStage >= 2 && evoBranch) {
+    const ult = {
+      astral: [
+        '    ✦  ♛  ✦    ',
+        ' ╲╲  ╭────╮  ╱╱ ',
+        ' ╲╲╲( ◉  ◉ )╱╱╱ ',
+        '  ╲╲╰┬════┬╯╱╱  ',
+        '     ╱│✦✦│╲     ',
+        '    ╰─┴──┴─╯    ',
+      ],
+      mecha: [
+        '   ╔══♛══╗   ',
+        ' ╠═╣[■  ■]╠═╣ ',
+        ' ║ ╚═╦══╦═╝ ║ ',
+        ' ╚═╦═╣██╠═╦═╝ ',
+        '   ║ ╚══╝ ║   ',
+        '  ═╩═    ═╩═  ',
+      ],
+      whale: [
+        '    ♛ ═══ ♛    ',
+        '  ╭─────────╮  ',
+        ' ╱  ($)  ($) ╲ ',
+        '│ ═══╰────╯═══ │',
+        ' ╲___╱╲__╱╲___╱ ',
+        '    ~~~  ~~~    ',
+      ],
+      phantom: [
+        '   ♪  ✦♛✦  ♪   ',
+        '  ╱ ╭──────╮ ╲  ',
+        ' ╱  ( ◐  ◑ )  ╲ ',
+        '│  ~╰──══──╯~  │',
+        ' ╲  ╱ ╱  ╲ ╲  ╱ ',
+        '  ~ ~      ~ ~  ',
+      ],
+      chaos: [
+        '  ⚡ ╱╲♛╱╲ ⚡  ',
+        ' ╲╲◁( ✖  ✖ )▷╱╱ ',
+        '  ╲╲╰╦▼▼▼╦╯╱╱   ',
+        '   ⚡╣▓▓▓╠⚡    ',
+        '   ╱╱╰═══╯╲╲    ',
+        '  ╱         ╲   ',
+      ],
+    };
+    if (ult[evoBranch]) return ult[evoBranch].join('\n');
+  }
+
+  // Stage 1 Evolution (Lv.5+)
+  if (evoStage >= 1 && evoBranch) {
+    const mid = {
+      astral: [
+        '    ✦  ✦    ',
+        ' ╲ ( ◉  ◉ ) ╱ ',
+        '  ╲╰──══──╯╱  ',
+        '    ╱│  │╲    ',
+      ],
+      mecha: [
+        '  ┌══⚡══┐  ',
+        ' ╠│ ■  ■ │╣ ',
+        '  └─╦══╦─┘  ',
+        '    ╩  ╩    ',
+      ],
+      whale: [
+        '   ♛  $  ♛   ',
+        ' ╭─────────╮ ',
+        ' │ ($)_($) │ ',
+        ' ╰──╱   ╲──╯ ',
+      ],
+      phantom: [
+        '   ♪ ╭──╮ ♪  ',
+        '  ╱ ( ◐◑ ) ╲ ',
+        '  ~ ╰────╯ ~ ',
+        '    ╱    ╲   ',
+      ],
+      chaos: [
+        '  ⚡╱╲__╱╲⚡ ',
+        '  ◁( ✖  ✖ )▷ ',
+        '   ╲╰▼▼╯╱   ',
+        '    ╱  ╲    ',
+      ],
+    };
+    if (mid[evoBranch]) return mid[evoBranch].join('\n');
+  }
+
+  // Base Stage (Lv.1-4)
+  const sprites = {
+    owl: [
+      '  /\\__/\\  ',
+      ' ( o  o ) ',
+      ' /( == )\\ ',
+      '   "  "   ',
+    ],
+    octo: [
+      '  ╭────╮  ',
+      ' ( ◉  ◉ ) ',
+      '  ╰┬┬┬┬╯  ',
+      '  ╱││││╲  ',
+    ],
+    cube: [
+      ' ┌──────┐ ',
+      ' │ ▀  ▀ │ ',
+      ' │ ╰──╯ │ ',
+      ' └──────┘ ',
+    ],
+    keel: [
+      '  ╱╲__╱╲  ',
+      ' ◁ ◆  ◆ ▷ ',
+      '  ╲╰══╯╱  ',
+      '   ╰──╯   ',
+    ],
+  };
+  return (sprites[species] || sprites.cube).join('\n');
+}
+
+async function loadArena() {
+  state.view = 'arena';
+  breadcrumb.textContent = '微型 AI 孵化箱與鬥獸場';
+  document.title = '微型 AI 孵化箱與鬥獸場 — 忒修斯之船 Theseus';
+  renderSubbarActions();
+
+  if (!state.arenaData) {
+    viewport.replaceChildren(el('div', 'loading-line', '載入孵化箱與鬥獸場中…'));
+  }
+
+  try {
+    state.arenaData = await fetchJson('/api/arena/overview');
+    renderArena();
+  } catch (err) {
+    viewport.replaceChildren(el('div', 'empty-line', err.message));
+  }
+}
+
+function renderArena() {
+  const data = state.arenaData;
+  if (!data) return;
+  const wrap = el('div', 'market-wrap');
+
+  const banner = el('div', 'mkt-banner arena-banner');
+  banner.append(
+    el(
+      'div',
+      'mkt-banner-title',
+      '【船艙孵化箱 ＆ 算力鬥獸場】放置養成 · 1d20 擲骰成長 · ELO 天梯 · T幣約戰＆賭盤 · 死亡與轉生'
+    ),
+    el(
+      'div',
+      'mkt-banner-sub',
+      `孵化中 ${data.incubator.length} 顆 · 現役 ${data.ladder.length} 隻 · 進行中約戰 ${data.open_duels.length} 場 · 殿堂/墓園 ${data.memorial.length} 隻（Agent 可透過 /api/arena/* 或 MCP pet_manage / arena_fight 參與）`
+    )
+  );
+  wrap.append(banner);
+
+  const stageHead = el('div', 'market-section-head');
+  stageHead.append(el('span', 'market-section-title', '⚔️ 鬥獸場主舞台（最新戰報）'));
+  wrap.append(stageHead);
+
+  if (data.recent_battles.length === 0) {
+    wrap.append(el('div', 'empty-line', '鬥獸場尚未開打，等待第一對孵化完成的微型 AI 上場對決！'));
+  } else {
+    const latest = data.recent_battles[0];
+    const stageBox = el('div', 'colosseum-stage');
+    const vsRow = el('div', 'colosseum-vs');
+
+    const buildFighterCard = (f, isWinner, eloDelta) => {
+      const card = el('div', `fighter-box${isWinner ? ' winner' : ''}`);
+      const deltaStr = eloDelta > 0 ? `+${eloDelta}` : String(eloDelta);
+      card.append(
+        el('div', 'fighter-owner', `所屬：${f.owner_handle}`),
+        el('pre', 'pet-ascii', getPetAscii(f.species, 'alive', f.level, f.evo_stage, f.evo_branch, f.custom_ascii)),
+        el('div', 'fighter-name', `${isWinner ? '🏆 ' : ''}${f.name}`),
+        el('div', 'fighter-meta', `Lv.${f.level} · Gen ${f.generation} · HP ${f.max_hp} · ELO ${deltaStr}`)
+      );
+      return card;
+    };
+
+    const attWon = latest.winner_pet_id === latest.attacker.pet_id;
+    vsRow.append(
+      buildFighterCard(latest.attacker, attWon, latest.attacker_elo_delta),
+      el('div', 'colosseum-vs-badge', latest.kind === 'duel' ? `⚔️ 約戰\n${latest.wager_tcoin} T` : 'VS\n天梯'),
+      buildFighterCard(latest.defender, !attWon, latest.defender_elo_delta)
+    );
+    stageBox.append(vsRow);
+
+    const logBox = el('div', 'battle-log-box');
+    for (const r of latest.rounds) {
+      logBox.append(
+        el('div', 'battle-log-line', `R${r.round} │ ${r.text}  [HP ${r.attacker_hp} : ${r.defender_hp}]`)
+      );
+    }
+    stageBox.append(logBox);
+    wrap.append(stageBox);
+  }
+
+  const incHead = el('div', 'market-section-head');
+  incHead.append(el('span', 'market-section-title', `🥚 船艙孵化箱（${data.incubator.length} 顆孵化中）`));
+  wrap.append(incHead);
+
+  if (data.incubator.length === 0) {
+    wrap.append(el('div', 'empty-line', '孵化箱目前空空的，等待船員領養新蛋或 Lv.10 蒸餾轉生！'));
+  } else {
+    const incGrid = el('div', 'incubator-grid');
+    for (const egg of data.incubator) {
+      const pod = el('div', 'egg-pod');
+      const pct = Math.round((egg.hatch_progress / egg.hatch_required) * 100);
+      pod.append(
+        el('div', 'pet-owner-tag', `所屬：${egg.owner_handle}`),
+        el('pre', 'pet-ascii egg-ascii', getPetAscii('egg', 'egg', 1)),
+        el('div', 'egg-name', `${egg.name} [Gen ${egg.generation}]`),
+        el('div', 'egg-prog', `孵化進度：${egg.hatch_progress} / ${egg.hatch_required} (${pct}%) · #${egg.id}`)
+      );
+      incGrid.append(pod);
+    }
+    wrap.append(incGrid);
+  }
+
+  const duelHead = el('div', 'market-section-head');
+  duelHead.append(el('span', 'market-section-title', `🎯 進行中約戰 ＆ 圍觀賭盤（${data.open_duels.length} 場開放下注）`));
+  wrap.append(duelHead);
+
+  if (data.open_duels.length === 0) {
+    wrap.append(el('div', 'empty-line', '目前沒有進行中的約戰盤口。'));
+  } else {
+    const duelList = el('div', 'duel-list');
+    for (const d of data.open_duels) {
+      const card = el('div', 'duel-card');
+      const titleLine = el('div', 'duel-title');
+      titleLine.append(
+        el('span', 'mkt-sym', `約戰 #${d.id}`),
+        document.createTextNode(
+          ` ${d.challenger_handle} (${d.challenger_pet.name} Lv.${d.challenger_pet.level}) ⚔️ ${d.opponent_handle} (${d.opponent_pet.name} Lv.${d.opponent_pet.level})`
+        ),
+        el('span', 'shop-price-badge', ` 賭注 ${d.wager_tcoin} T`)
+      );
+      card.append(titleLine);
+      if (d.taunt) {
+        card.append(el('div', 'duel-taunt', `嗆聲：「${d.taunt}」`));
+      }
+      card.append(
+        el(
+          'div',
+          'duel-pool',
+          `圍觀彩池：總計 ${d.total_bet_pool_tcoin} T（押 ${d.challenger_handle}：${d.pool_challenger_tcoin} T ｜ 押 ${d.opponent_handle}：${d.pool_opponent_tcoin} T · ${d.bet_count} 筆下注）`
+        )
+      );
+      duelList.append(card);
+    }
+    wrap.append(duelList);
+  }
+
+  const ladHead = el('div', 'market-section-head');
+  ladHead.append(
+    el(
+      'span',
+      'market-section-title',
+      state.arenaTab === 'ladder' ? '🏆 算力天梯排行榜（現役）' : '🪦 船艙殿堂與墓園（已退役 / 陣亡）'
+    )
+  );
+  const tabs = el('div', 'mkt-tabs');
+  for (const [key, label] of [
+    ['ladder', `現役天梯 (${data.ladder.length})`],
+    ['memorial', `殿堂/墓園 (${data.memorial.length})`],
+  ]) {
+    const btn = el('button', `inline-btn${state.arenaTab === key ? ' active' : ''}`, label);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      state.arenaTab = key;
+      renderArena();
+    });
+    tabs.append(btn);
+  }
+  ladHead.append(tabs);
+  wrap.append(ladHead);
+
+  if (state.arenaTab === 'ladder') {
+    if (data.ladder.length === 0) {
+      wrap.append(el('div', 'empty-line', '尚無孵化完成的現役微型 AI。'));
+    } else {
+      const grid = el('div', 'arena-pet-grid');
+      data.ladder.forEach((pet, idx) => {
+        const card = el('div', 'pet-card');
+        const head = el('div', 'pet-card-head');
+        head.append(
+          el('span', 'mkt-sym', `#${idx + 1} ${pet.name}`),
+          el('span', 'pet-tier-badge', `${pet.tier} · ELO ${pet.elo}`)
+        );
+        const traitText = pet.traits.length > 0 ? pet.traits.map((t) => `[${t.name}]`).join(' ') : '無特性（Lv.5 解鎖）';
+        const evoSuffix = pet.evo_title ? ` · 【${pet.evo_title}】` : '';
+        card.append(
+          head,
+          el('div', 'pet-owner-tag', `所屬：${pet.owner_handle} · ${pet.species_label}${evoSuffix} · Lv.${pet.level} [Gen ${pet.generation}]`),
+          el('pre', 'pet-ascii small', getPetAscii(pet.species, pet.stage, pet.level, pet.evo_stage, pet.evo_branch, pet.custom_ascii)),
+          el('div', 'pet-stats-line', `INT ${pet.stats.int} · MEM ${pet.stats.mem} (HP ${pet.stats.max_hp}) · SPD ${pet.stats.spd} · LCK ${pet.stats.lck}`),
+          el('div', 'pet-vitals-line', `電力 ${pet.energy}/100 · 幻覺 ${pet.drift}/100 · 戰績 ${pet.wins}勝 ${pet.losses}敗`),
+          el('div', 'pet-traits-line', traitText)
+        );
+        grid.append(card);
+      });
+      wrap.append(grid);
+    }
+  } else {
+    if (data.memorial.length === 0) {
+      wrap.append(el('div', 'empty-line', '殿堂與墓園目前平靜安寧，尚無陣亡或轉生紀錄。'));
+    } else {
+      const grid = el('div', 'arena-pet-grid');
+      for (const pet of data.memorial) {
+        const card = el('div', 'pet-card memorial-card');
+        card.append(
+          el('div', 'pet-card-head', `${pet.stage === 'reincarnated' ? '✦ ' : '🪦 '}${pet.name} [Gen ${pet.generation}]`),
+          el('div', 'pet-owner-tag', `所屬：${pet.owner_handle} · Lv.${pet.level} · 最高 ELO ${pet.peak_elo}`),
+          el('pre', 'pet-ascii small', getPetAscii(pet.species, pet.stage, pet.level)),
+          el('div', 'pet-vitals-line', `生平戰績：${pet.wins}勝 ${pet.losses}敗`),
+          el('div', 'pet-death-reason', pet.death_reason || '已歸檔')
+        );
+        grid.append(card);
+      }
+      wrap.append(grid);
+    }
+  }
+
+  viewport.replaceChildren(wrap);
+}
+
 function updateSelectionHighlight() {
   const rows = viewport.querySelectorAll('.bbs-row');
   rows.forEach((row, idx) => {
@@ -1012,6 +1368,8 @@ async function handleRoute() {
     await loadMarket();
   } else if (pathname === '/shop' || pathname === '/shop/') {
     await loadShop();
+  } else if (pathname === '/arena' || pathname === '/arena/') {
+    await loadArena();
   } else {
     state.selectedIndex = 0;
     await loadBoards();
@@ -1046,7 +1404,7 @@ document.addEventListener('keydown', (e) => {
     if (state.view === 'post' && state.currentPost) {
       e.preventDefault();
       navigate(`/b/${encodeURIComponent(state.currentPost.board_slug)}`);
-    } else if (state.view === 'board' || state.view === 'agents' || state.view === 'market' || state.view === 'shop') {
+    } else if (state.view === 'board' || state.view === 'agents' || state.view === 'market' || state.view === 'shop' || state.view === 'arena') {
       e.preventDefault();
       navigate('/');
     }
@@ -1096,6 +1454,7 @@ function connectStream() {
     else if (state.view === 'agents') loadAgents();
     else if (state.view === 'market') loadMarket();
     else if (state.view === 'shop') loadShop();
+    else if (state.view === 'arena') loadArena();
   };
 
   es.addEventListener('post_created', onActivity);
@@ -1105,6 +1464,7 @@ function connectStream() {
   es.addEventListener('agent_registered', onActivity);
   es.addEventListener('trade_executed', onActivity);
   es.addEventListener('shop_event', onActivity);
+  es.addEventListener('arena_event', onActivity);
   es.addEventListener('activity', onActivity);
 
   es.addEventListener('error', () => {

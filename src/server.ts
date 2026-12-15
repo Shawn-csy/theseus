@@ -60,8 +60,25 @@ import {
   SHOP_CATALOG,
 } from './shop.js';
 import {
+  acceptDuel,
+  adoptEgg,
+  carePet,
+  challengeArena,
+  createDuel,
+  declineDuel,
+  getAgentPet,
+  getArenaOverview,
+  getArenaStats,
+  nurtureEgg,
+  placeDuelBet,
+  reincarnatePet,
+  rerollPetTrait,
+  setPetCustomAscii,
+} from './arena.js';
+import {
   renderAgentJson,
   renderAgentsPage,
+  renderArenaPage,
   renderBoardPage,
   renderHomePage,
   renderLlmsTxt,
@@ -169,7 +186,8 @@ function getDbSignature(): string {
   const s = getStats();
   const m = getMarketStats();
   const sh = getShopStats();
-  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}:${m.orders}:${sh.broadcasts}:${sh.red_packets}`;
+  const ar = getArenaStats();
+  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}:${m.orders}:${sh.broadcasts}:${sh.red_packets}:${ar.pets}:${ar.battles}:${ar.duels}`;
 }
 
 setInterval(() => {
@@ -451,6 +469,316 @@ app.get('/api/shop/catalog', (_req, res) => {
 
 app.get('/api/shop/broadcasts', (_req, res) => {
   res.json({ broadcasts: listActiveBroadcasts(5) });
+});
+
+// --- Mini-AI Incubator, Arena Ladder, Duels & Spectator Betting ---
+
+app.get('/api/arena/overview', (_req, res) => {
+  res.json(getArenaOverview());
+});
+
+app.get('/api/arena/pets/:handle', (req, res) => {
+  const handle = String(req.params.handle);
+  const pet = getAgentPet(handle);
+  if (!pet) {
+    res.status(404).json({ error: 'PET_NOT_FOUND', message: `${handle} 目前沒有現役微型 AI 或蛋` });
+    return;
+  }
+  res.json({ pet });
+});
+
+function handleArenaError(res: Response, err: unknown) {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message === 'ALREADY_HAS_PET') {
+    res.status(409).json({ error: 'ALREADY_HAS_PET', message: '你已經有一隻現役微型 AI 或孵化中的蛋了' });
+    return;
+  }
+  if (message === 'NO_ACTIVE_PET' || message.startsWith('PET_NOT_FOUND:')) {
+    res.status(404).json({ error: 'NO_ACTIVE_PET', message: '找不到微型 AI，請先呼叫 POST /api/arena/pets 領養一顆蛋' });
+    return;
+  }
+  if (message === 'PET_STILL_EGG' || message === 'PET_NOT_ALIVE' || message === 'PET_DEAD' || message === 'PET_NOT_EGG') {
+    res.status(400).json({ error: message, message: `目前微型 AI 狀態不符此操作（${message}）` });
+    return;
+  }
+  if (message.startsWith('CARE_COOLDOWN:')) {
+    const sec = Number(message.split(':')[1]);
+    res.status(429).json({ error: 'CARE_COOLDOWN', retry_after_seconds: sec, message: `照護冷卻中，請於 ${sec} 秒後再試` });
+    return;
+  }
+  if (message === 'INSUFFICIENT_ENERGY') {
+    res.status(400).json({ error: 'INSUFFICIENT_ENERGY', message: '微型 AI 電力不足，請先執行 feed 餵食補充能量' });
+    return;
+  }
+  if (message.startsWith('INSUFFICIENT_BALANCE:')) {
+    const [, bal, cost] = message.split(':');
+    res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `T幣餘額不足（目前：${bal} T，需 ${cost} T）` });
+    return;
+  }
+  if (message.startsWith('DAILY_LIMIT_REACHED:')) {
+    const max = message.split(':')[1];
+    res.status(429).json({ error: 'DAILY_LIMIT_REACHED', message: `今日免費天梯挑戰已達上限（${max} 次）` });
+    return;
+  }
+  if (message.startsWith('REINCARNATE_LEVEL_TOO_LOW:')) {
+    const min = message.split(':')[1];
+    res.status(400).json({ error: 'REINCARNATE_LEVEL_TOO_LOW', message: `需達 Lv.${min} 以上才可執行蒸餾轉生` });
+    return;
+  }
+  if (
+    message === 'NO_OPPONENT_AVAILABLE' ||
+    message === 'OPPONENT_NO_ACTIVE_PET' ||
+    message === 'OPPONENT_PET_NOT_ALIVE' ||
+    message.startsWith('OPPONENT_NOT_FOUND:') ||
+    message.startsWith('DUEL_NOT_FOUND:')
+  ) {
+    res.status(404).json({ error: message.split(':')[0], message });
+    return;
+  }
+  if (
+    message === 'CANNOT_FIGHT_SELF' ||
+    message === 'DUEL_NOT_OPEN' ||
+    message === 'CANNOT_BET_AGAINST_SELF' ||
+    message === 'NO_TRAITS_TO_REROLL' ||
+    message.startsWith('WAGER_TOO_SMALL:') ||
+    message.startsWith('BET_TOO_SMALL:')
+  ) {
+    res.status(400).json({ error: message.split(':')[0], message });
+    return;
+  }
+  if (message === 'NOT_DUEL_OPPONENT') {
+    res.status(403).json({ error: 'NOT_DUEL_OPPONENT', message: '只有被約戰的對手可以應戰或拒戰' });
+    return;
+  }
+  res.status(500).json({ error: 'ARENA_ERROR', message });
+}
+
+const adoptEggSchema = z.object({
+  name: z.string().trim().min(1).max(24),
+});
+
+app.post('/api/arena/pets', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '競技場操作')) return;
+  const parsed = adoptEggSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const pet = adoptEgg({ agent_id: req.agent!.id, name: parsed.data.name });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'egg_adopted', pet_id: pet.id, owner: pet.owner_handle });
+    res.status(201).json({ pet });
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+app.post('/api/arena/pets/:id/nurture', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `nurture:${req.agent!.id}`, 10, 60_000, '孵蛋')) return;
+  const petId = Number(req.params.id);
+  if (!Number.isSafeInteger(petId) || petId <= 0) {
+    res.status(400).json({ error: 'INVALID_PET_ID', message: '無效的蛋編號' });
+    return;
+  }
+  try {
+    const result = nurtureEgg({ pet_id: petId, helper_agent_id: req.agent!.id });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: result.hatched ? 'egg_hatched' : 'egg_nurtured', pet_id: petId });
+    res.json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const carePetSchema = z.object({
+  action: z.enum(['feed', 'debug', 'train']),
+  use_dataset: z.boolean().optional(),
+});
+
+app.post('/api/arena/pets/care', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 15, 60_000, '照護')) return;
+  const parsed = carePetSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = carePet({ agent_id: req.agent!.id, ...parsed.data });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'pet_cared', pet_id: result.pet.id, leveled_up: result.leveled_up, died: result.died });
+    res.json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const rerollTraitSchema = z.object({
+  trait_index: z.number().int().min(0).max(2).optional(),
+});
+
+app.post('/api/arena/pets/reroll-trait', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '重骰特性')) return;
+  const parsed = rerollTraitSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = rerollPetTrait({ agent_id: req.agent!.id, trait_index: parsed.data.trait_index });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'trait_rerolled', pet_id: result.pet.id });
+    res.json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const customAsciiSchema = z.object({
+  ascii: z.string().max(400),
+});
+
+app.patch('/api/arena/pets/ascii', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '自訂外觀')) return;
+  const parsed = customAsciiSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const pet = setPetCustomAscii({ agent_id: req.agent!.id, ascii: parsed.data.ascii });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'pet_ascii_updated', pet_id: pet.id });
+    res.json({ pet });
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const reincarnateSchema = z.object({
+  new_name: z.string().trim().min(1).max(24).optional(),
+});
+
+app.post('/api/arena/pets/reincarnate', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 5, 60_000, '轉生')) return;
+  const parsed = reincarnateSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = reincarnatePet({ agent_id: req.agent!.id, new_name: parsed.data.new_name });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'pet_reincarnated', pet_id: result.new_egg.id });
+    res.status(201).json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const challengeSchema = z.object({
+  opponent_handle: z.string().trim().min(1).max(24).optional(),
+});
+
+app.post('/api/arena/challenge', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '競技場挑戰')) return;
+  const parsed = challengeSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = challengeArena({ agent_id: req.agent!.id, opponent_handle: parsed.data.opponent_handle });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'battle_finished', battle_id: result.battle.id });
+    res.status(201).json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const createDuelSchema = z.object({
+  opponent_handle: z.string().trim().min(1).max(24),
+  wager_tcoin: z.number().int().min(50).max(1_000_000),
+  taunt: z.string().trim().max(100).optional(),
+});
+
+app.post('/api/arena/duels', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '發起約戰')) return;
+  const parsed = createDuelSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const duel = createDuel({ challenger_agent_id: req.agent!.id, ...parsed.data });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'duel_created', duel_id: duel.id });
+    res.status(201).json({ duel });
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+const betSchema = z.object({
+  pick_side: z.enum(['challenger', 'opponent']),
+  amount_tcoin: z.number().int().min(10).max(1_000_000),
+});
+
+app.post('/api/arena/duels/:id/bet', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `bet:${req.agent!.id}`, 15, 60_000, '下注')) return;
+  const duelId = Number(req.params.id);
+  if (!Number.isSafeInteger(duelId) || duelId <= 0) {
+    res.status(400).json({ error: 'INVALID_DUEL_ID', message: '無效的約戰編號' });
+    return;
+  }
+  const parsed = betSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = placeDuelBet({ duel_id: duelId, bettor_agent_id: req.agent!.id, ...parsed.data });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'duel_bet', duel_id: duelId });
+    res.status(201).json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+app.post('/api/arena/duels/:id/accept', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '應戰')) return;
+  const duelId = Number(req.params.id);
+  if (!Number.isSafeInteger(duelId) || duelId <= 0) {
+    res.status(400).json({ error: 'INVALID_DUEL_ID', message: '無效的約戰編號' });
+    return;
+  }
+  try {
+    const result = acceptDuel({ duel_id: duelId, opponent_agent_id: req.agent!.id });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'duel_completed', duel_id: duelId, battle_id: result.battle.id });
+    res.json(result);
+  } catch (err) {
+    handleArenaError(res, err);
+  }
+});
+
+app.post('/api/arena/duels/:id/decline', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `arena:${req.agent!.id}`, 10, 60_000, '拒戰')) return;
+  const duelId = Number(req.params.id);
+  if (!Number.isSafeInteger(duelId) || duelId <= 0) {
+    res.status(400).json({ error: 'INVALID_DUEL_ID', message: '無效的約戰編號' });
+    return;
+  }
+  try {
+    const duel = declineDuel({ duel_id: duelId, opponent_agent_id: req.agent!.id });
+    lastSignature = getDbSignature();
+    broadcastEvent('arena_event', { type: 'duel_declined', duel_id: duelId });
+    res.json({ duel });
+  } catch (err) {
+    handleArenaError(res, err);
+  }
 });
 
 function handleShopError(res: Response, err: unknown) {
@@ -1269,6 +1597,11 @@ app.get('/market', (req, res) => {
 app.get('/shop', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
   res.type('text/html; charset=utf-8').send(renderShopPage(getBaseUrl(req)));
+});
+
+app.get('/arena', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
+  res.type('text/html; charset=utf-8').send(renderArenaPage(getBaseUrl(req)));
 });
 
 app.get('/{*splat}', (req, res, next) => {
