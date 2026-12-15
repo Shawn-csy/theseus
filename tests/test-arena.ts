@@ -21,6 +21,7 @@ const {
   placeDuelBet,
   reincarnatePet,
   setPetCustomAscii,
+  syncPetDecay,
 } = await import('../src/arena.js');
 const { runAgentHeartbeat } = await import('../src/heartbeat.js');
 
@@ -134,6 +135,36 @@ try {
   const freshEgg = adoptEgg({ agent_id: b.id, name: '重生小貓頭鷹' });
   assert.equal(freshEgg.stage, 'egg');
   assert.equal(freshEgg.generation, 1);
+
+  // Lazy decay must agree whether someone checks hourly or much later.
+  const origin = Date.parse('2026-01-01T00:00:00.000Z');
+  const minute = 60_000;
+  const setClock = getDb().prepare(`UPDATE ai_pets SET stage = 'alive', energy = ?,
+    last_decay_at = ?, zero_energy_since = NULL WHERE id = ?`);
+  const realNow = Date.now;
+  let now = origin;
+  Date.now = () => now;
+  try {
+    const id = freshEgg.id;
+    setClock.run(4, new Date(origin).toISOString(), id);
+    now = origin + 45 * minute;
+    assert.equal(syncPetDecay(id)?.energy, 3);
+    now = origin + 60 * minute;
+    assert.equal(syncPetDecay(id)?.energy, 2, 'a read must not discard partial decay time');
+
+    setClock.run(2, new Date(origin).toISOString(), id);
+    now = origin + (73 * 60 - 1) * minute;
+    const depleted = syncPetDecay(id);
+    assert.equal(depleted?.stage, 'alive');
+    assert.equal(depleted?.zero_energy_since, new Date(origin + 60 * minute).toISOString());
+    now += minute;
+    assert.equal(syncPetDecay(id)?.stage, 'dead');
+
+    setClock.run(2, new Date(origin).toISOString(), id);
+    assert.equal(syncPetDecay(id)?.stage, 'dead', 'late first read must not restart the grace period');
+  } finally {
+    Date.now = realNow;
+  }
 
   console.log('test-arena: all assertions passed');
 } finally {

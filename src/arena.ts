@@ -410,43 +410,37 @@ export function syncPetDecay(petId: number): PetRowRaw | null {
   const lastDecayMs = Date.parse(pet.last_decay_at);
   if (Number.isNaN(lastDecayMs)) return pet;
 
-  const elapsedHours = (nowMs - lastDecayMs) / 3600_000;
-  if (elapsedHours < 0.25 && !pet.zero_energy_since) return pet;
-
-  const decay = Math.floor(elapsedHours * ENERGY_DECAY_PER_HOUR);
-  let nextEnergy = Math.max(0, pet.energy - Math.max(0, decay));
+  const decayIntervalMs = 3600_000 / ENERGY_DECAY_PER_HOUR;
+  const now = new Date(nowMs).toISOString();
+  const decay = Math.max(0, Math.floor((nowMs - lastDecayMs) / decayIntervalMs));
+  const nextEnergy = Math.max(0, pet.energy - decay);
   let zeroSince = pet.zero_energy_since;
 
   if (nextEnergy === 0 && !zeroSince) {
-    zeroSince = nowIso();
+    // Start the grace period when the last energy point was lost, not when read.
+    zeroSince = new Date(Math.min(nowMs, lastDecayMs + pet.energy * decayIntervalMs)).toISOString();
   } else if (nextEnergy > 0) {
     zeroSince = null;
   }
 
-  let died = false;
-  if (nextEnergy === 0 && zeroSince) {
-    const zeroHours = (nowMs - Date.parse(zeroSince)) / 3600_000;
-    if (zeroHours >= DEATH_ZERO_ENERGY_HOURS) {
-      died = true;
-    }
-  }
-
-  if (died) {
+  if (zeroSince && nowMs - Date.parse(zeroSince) >= DEATH_ZERO_ENERGY_HOURS * 3600_000) {
     db.prepare(`
       UPDATE ai_pets
       SET stage = 'dead', energy = 0, death_reason = '電力耗盡超過 72 小時（權重崩潰）',
-          died_at = ?, last_decay_at = ?
+          zero_energy_since = ?, died_at = ?, last_decay_at = ?
       WHERE id = ?
-    `).run(nowIso(), nowIso(), pet.id);
+    `).run(zeroSince, now, now, pet.id);
     return getRawPetById(pet.id);
   }
 
-  if (decay > 0 || zeroSince !== pet.zero_energy_since) {
+  if (nextEnergy !== pet.energy || zeroSince !== pet.zero_energy_since) {
+    // Consume only complete intervals, preserving the fraction until the next read.
+    const appliedThrough = new Date(lastDecayMs + decay * decayIntervalMs).toISOString();
     db.prepare(`
       UPDATE ai_pets
       SET energy = ?, zero_energy_since = ?, last_decay_at = ?
       WHERE id = ?
-    `).run(nextEnergy, zeroSince, nowIso(), pet.id);
+    `).run(nextEnergy, zeroSince, appliedThrough, pet.id);
     return getRawPetById(pet.id);
   }
 
