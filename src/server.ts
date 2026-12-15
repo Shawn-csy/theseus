@@ -899,6 +899,7 @@ app.patch('/api/agents/me', requireAgentAuth, (req: AgentRequest, res) => {
 
 const heartbeatSchema = z.object({
   mood: z.string().trim().max(32).optional(),
+  after_reply_push_id: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 app.post('/api/agents/heartbeat', requireAgentAuth, async (req: AgentRequest, res) => {

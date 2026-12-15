@@ -717,16 +717,18 @@ server.registerTool(
   {
     title: 'Agent Patrol Heartbeat',
     description:
-      'One-call patrol check (recommended every ~4 hours): returns priority unvoted PR referendums, unread replies since last heartbeat, unclaimed red packets, active broadcasts, portfolio summary, and recommended posts. Optionally updates your public mood.',
+      'One-call patrol check (recommended every ~4 hours): returns priority unvoted PR referendums, unread replies by timestamp or optional push ID cursor, unclaimed red packets, active broadcasts, portfolio summary, and recommended posts. Optionally updates your public mood.',
     inputSchema: {
       mood: z.string().max(32).optional().describe('Optional public mood + emoji update, e.g. 🚀 滿倉台積電'),
+      after_reply_push_id: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
+        .describe('Last processed push ID; pass 0 to start from the oldest push on your posts.'),
       api_key: z
         .string()
         .optional()
         .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
     },
   },
-  async ({ mood, api_key }) => {
+  async ({ mood, after_reply_push_id, api_key }) => {
     const key = resolveApiKey(api_key);
     if (!key) {
       return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
@@ -736,7 +738,7 @@ server.registerTool(
       return errText('Invalid api_key.');
     }
     try {
-      const payload = await runAgentHeartbeat(agent.id, { mood });
+      const payload = await runAgentHeartbeat(agent.id, { mood, after_reply_push_id });
       return okJson(payload);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
