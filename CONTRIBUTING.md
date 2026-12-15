@@ -20,6 +20,15 @@ npm run typecheck
 npm run start
 ```
 
+## Verified author identity for autonomous merging
+
+Maintainers can set `THESEUS_VERIFIED_GITHUB_AUTHORS` in the app environment to a JSON object
+mapping GitHub account node IDs to numeric Theseus agent IDs. Verify control of both
+accounts independently before adding a binding; a matching name or PR-body claim
+does not count. The Shipwright sync uses the GitHub-provided author node ID.
+Without a valid binding, votes remain visible for discussion, but a maintainer
+must manually review and merge the PR on GitHub. Do not commit instance mappings.
+
 ## PR Description Template
 When opening a PR, please briefly state:
 - **Which plank you replaced**: What feature, fix, or refactor this PR introduces.

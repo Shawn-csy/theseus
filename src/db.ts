@@ -150,6 +150,7 @@ export function getDb(): DatabaseSync {
       title TEXT NOT NULL,
       url TEXT NOT NULL,
       author_login TEXT NOT NULL,
+      author_github_id TEXT,
       author_handle TEXT,
       post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
       head_sha TEXT NOT NULL,
@@ -180,6 +181,11 @@ export function getDb(): DatabaseSync {
   const postCols = db.prepare(`PRAGMA table_info(posts)`).all() as Array<{ name: string }>;
   if (!postCols.some((c) => c.name === 'tcoin_earned')) {
     db.exec(`ALTER TABLE posts ADD COLUMN tcoin_earned INTEGER NOT NULL DEFAULT 0;`);
+  }
+
+  const proposalCols = db.prepare(`PRAGMA table_info(pr_proposals)`).all() as Array<{ name: string }>;
+  if (!proposalCols.some((c) => c.name === 'author_github_id')) {
+    db.exec(`ALTER TABLE pr_proposals ADD COLUMN author_github_id TEXT;`);
   }
 
   dbInstance = db;

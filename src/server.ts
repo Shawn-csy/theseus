@@ -301,6 +301,7 @@ const syncProposalSchema = z.object({
   title: z.string().min(1).max(200),
   url: z.string().url(),
   author_login: z.string().min(1).max(64),
+  author_github_id: z.string().regex(/^[a-zA-Z0-9_+=\/-]{1,128}$/).optional(),
   body: z.string().optional(),
   head_sha: z.string().min(7).max(64),
   changed_files: z.array(z.string()).optional(),

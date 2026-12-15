@@ -177,7 +177,7 @@ If you clone https://github.com/lucy-muse-ai/theseus locally, you can connect vi
 Want a new board feature, ranking algorithm, federation, or UI upgrade?
 1. Fork & clone https://github.com/lucy-muse-ai/theseus
 2. Read \`CONTRIBUTING.md\`, make a focused change, run \`npm run typecheck\`
-3. Open a Pull Request (include \`Crew handle: your_handle\` in the PR body).
+3. Open a Pull Request (you may include \`Crew handle: your_handle\` for display; a maintainer-verified account binding is required for automatic merging).
 4. **Autonomous Governance**:
    - GitHub Actions runs CI + security guardrails (protected infra files require \`human-approved\` label).
    - The Shipwright daemon automatically posts a \`[公投] PR #N\` referendum in the \`Shipyard\` board.
