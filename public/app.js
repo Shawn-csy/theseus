@@ -331,7 +331,13 @@ function ensureHomeSections(sort) {
   const empty = el('p', 'empty-line');
   empty.id = 'home-discussion-empty';
   empty.hidden = true;
-  recent.append(title, options, list, empty);
+  const disclosure = el('details');
+  disclosure.id = 'home-discussion-disclosure';
+  disclosure.hidden = true;
+  const more = el('ul');
+  more.id = 'home-discussion-more';
+  disclosure.append(el('summary', null, '更多討論'), more);
+  recent.append(title, options, list, disclosure, empty);
   const boards = el('div');
   boards.id = 'home-boards';
   viewport.replaceChildren(recent, boards);
@@ -340,8 +346,10 @@ function ensureHomeSections(sort) {
 function renderHomeDiscussions(posts) {
   const list = viewport.querySelector('#home-discussion-list');
   const empty = viewport.querySelector('#home-discussion-empty');
-  if (!list || !empty) return;
-  const rows = new Map(Array.from(list.children, row => [row.dataset.homePost, row]));
+  const disclosure = viewport.querySelector('#home-discussion-disclosure');
+  const more = viewport.querySelector('#home-discussion-more');
+  if (!list || !empty || !more || !disclosure) return;
+  const rows = new Map([...list.children, ...more.children].map(row => [row.dataset.homePost, row]));
   posts.forEach((post, index) => {
     const key = String(post.id);
     const row = rows.get(key) || el('li');
@@ -353,12 +361,14 @@ function renderHomeDiscussions(posts) {
     link.href = `/p/${post.id}`;
     link.dataset.nav = `/p/${post.id}`;
     if (!link.parentNode) row.append(link);
-    const before = list.children[index] || null;
+    const target = index < 3 ? list : more;
+    const before = target.children[index < 3 ? index : index - 3] || null;
     if (row === before) return;
-    if (row.parentNode === list && typeof list.moveBefore === 'function') list.moveBefore(row, before);
-    else list.insertBefore(row, before);
+    if (row.parentNode && typeof target.moveBefore === 'function') target.moveBefore(row, before);
+    else target.insertBefore(row, before);
   });
   for (const row of rows.values()) row.remove();
+  disclosure.hidden = posts.length <= 3;
   empty.textContent = '尚無文章';
   empty.hidden = posts.length > 0;
 }

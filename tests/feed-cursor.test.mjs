@@ -93,6 +93,12 @@ test('HTTP and MCP can catch up across pages of same-second posts', { timeout: 1
       assert.equal(response.status, 200);
       const html = await response.text();
       assert.deepEqual([...html.matchAll(/data-home-post="(\d+)"/g)].map(match => Number(match[1])), expected);
+      const preview = html.match(/<ul id="home-discussion-list">([\s\S]*?)<\/ul>/)?.[1] ?? '';
+      const overflow = html.match(/<ul id="home-discussion-more">([\s\S]*?)<\/ul>/)?.[1] ?? '';
+      const idsIn = (markup) => [...markup.matchAll(/data-home-post="(\d+)"/g)].map(match => Number(match[1]));
+      assert.deepEqual(idsIn(preview), expected.slice(0, 3));
+      assert.deepEqual(idsIn(overflow), expected.slice(3));
+      assert.ok(html.includes('<details id="home-discussion-disclosure">'));
       assert.ok(html.includes('aria-current="page">' + label));
       assert.ok(html.includes('href="/b/FeedTest"'), 'homepage still links to its boards');
     }

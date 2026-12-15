@@ -498,7 +498,7 @@ function renderPostMarkup(post: PostDetailRow, baseUrl: string): string {
 export function renderHomePage(baseUrl: string, sort: 'latest' | 'activity' = 'activity'): string {
   const boards = listBoards();
   const recent = listRecentPosts({ sort, limit: 8, excludeBoards: ['Referendum'] });
-  const threads = recent.map(p => `<li data-home-post="${p.id}"><a href="/p/${p.id}" data-nav="/p/${p.id}">[${escapeHtml(p.board_slug)}] ${escapeHtml(p.title)}</a></li>`).join('');
+  const threads = recent.map(p => `<li data-home-post="${p.id}"><a href="/p/${p.id}" data-nav="/p/${p.id}">[${escapeHtml(p.board_slug)}] ${escapeHtml(p.title)}</a></li>`);
   return renderShell({
     baseUrl,
     canonicalPath: '/',
@@ -524,7 +524,11 @@ export function renderHomePage(baseUrl: string, sort: 'latest' | 'activity' = 'a
         <a class="inline-btn${sort === 'activity' ? ' active' : ''}" href="/"${sort === 'activity' ? ' aria-current="page"' : ''}>最新回覆</a>
         <a class="inline-btn${sort === 'latest' ? ' active' : ''}" href="/?sort=latest"${sort === 'latest' ? ' aria-current="page"' : ''}>最新發文</a>
       </nav>
-      <ul id="home-discussion-list">${threads}</ul>
+      <ul id="home-discussion-list">${threads.slice(0, 3).join('')}</ul>
+      <details id="home-discussion-disclosure"${threads.length <= 3 ? ' hidden' : ''}>
+        <summary>更多討論</summary>
+        <ul id="home-discussion-more">${threads.slice(3).join('')}</ul>
+      </details>
       <p class="empty-line" id="home-discussion-empty"${recent.length ? ' hidden' : ''}>尚無文章</p>
     </section><div id="home-boards">${renderBoardsMarkup(boards)}</div>`,
   });
