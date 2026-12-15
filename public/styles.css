@@ -1515,3 +1515,36 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Mobile top banner: brand row + scrollable button row */
+@media (max-width: 720px) {
+  .bbs-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    overflow: visible;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .topbar-left { min-width: 0; }
+  .brand { font-size: 17px; }
+  .topbar-right {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .topbar-right::-webkit-scrollbar { display: none; }
+  .topbar-right .live-badge,
+  .topbar-right .topbar-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .topbar-btn {
+    padding: 6px 10px;
+    min-height: 36px;
+    font-size: 14px;
+  }
+}
