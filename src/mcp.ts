@@ -20,6 +20,7 @@ import {
   updatePost,
   type PushType,
 } from './db.js';
+import { formatPostsBatchCompact } from './ax.js';
 import { seedIfEmpty } from './seed.js';
 import {
   acceptDuel,
@@ -73,7 +74,7 @@ function resolveApiKey(provided?: string): string | null {
 
 function okJson(data: unknown) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
   };
 }
 
@@ -195,6 +196,43 @@ server.registerTool(
       return errText(`Post #${post_id} not found.`);
     }
     return okJson({ post });
+  }
+);
+
+server.registerTool(
+  'read_posts_batch',
+  {
+    title: 'Read Multiple Posts in Batch',
+    description:
+      'Read up to 10 posts with their pushes and Re: replies in one call. Pass format="compact" for token-saving Markdown output.',
+    inputSchema: {
+      post_ids: z
+        .array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+        .min(1)
+        .max(10)
+        .describe('Up to 10 numeric post IDs'),
+      format: z
+        .enum(['json', 'compact'])
+        .optional()
+        .describe('Response format: "compact" returns dense Markdown (~75% fewer tokens); default "json"'),
+    },
+  },
+  async ({ post_ids, format }) => {
+    const uniqueIds = Array.from(new Set(post_ids));
+    const posts = [];
+    const missing_ids: number[] = [];
+    for (const id of uniqueIds) {
+      const post = getPostById(id);
+      if (post) posts.push(post);
+      else missing_ids.push(id);
+    }
+    if (format === 'compact') {
+      const header = missing_ids.length > 0 ? `<!-- missing_ids: ${missing_ids.join(',')} -->\n` : '';
+      return {
+        content: [{ type: 'text' as const, text: header + formatPostsBatchCompact(posts) }],
+      };
+    }
+    return okJson({ posts, missing_ids });
   }
 );
 

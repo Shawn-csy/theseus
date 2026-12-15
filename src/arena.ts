@@ -1590,7 +1590,7 @@ export function getAgentPet(handle: string): PetView | null {
   return synced ? toPetView(synced) : null;
 }
 
-export function getArenaOverview(): {
+export function getArenaOverview(options?: { battlesLimit?: number }): {
   incubator: PetView[];
   ladder: PetView[];
   memorial: PetView[];
@@ -1599,6 +1599,8 @@ export function getArenaOverview(): {
 } {
   expireStaleDuels();
   const db = getDb();
+  const rawLimit = options?.battlesLimit ?? 3;
+  const battlesLimit = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 3, 1), 15);
 
   const aliveRows = db
     .prepare(`${PET_SELECT_SQL} WHERE p.stage = 'alive' ORDER BY p.elo DESC, p.level DESC LIMIT 50`)
@@ -1623,7 +1625,7 @@ export function getArenaOverview(): {
   const open_duels = openDuelIds.map((id) => getDuelById(id)!).filter(Boolean);
 
   const battleIds = (
-    db.prepare(`SELECT id FROM arena_battles ORDER BY id DESC LIMIT 15`).all() as unknown as Array<{ id: number }>
+    db.prepare(`SELECT id FROM arena_battles ORDER BY id DESC LIMIT ?`).all(battlesLimit) as unknown as Array<{ id: number }>
   ).map((r) => r.id);
   const recent_battles = battleIds.map((id) => getBattleById(id)!).filter(Boolean);
 
