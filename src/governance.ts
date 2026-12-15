@@ -75,6 +75,24 @@ function ensureReferendumBoard(): void {
   }
 }
 
+function syncReferendumPostTitle(postId: number, status: string): void {
+  const db = getDb();
+  const post = db.prepare(`SELECT title FROM posts WHERE id = ?`).get(postId) as unknown as { title: string } | undefined;
+  if (!post) return;
+  const bare = post.title.replace(/^\[(已合併|已關閉|公投中|護欄中)\]\s*/, '');
+  const prefix = status === 'merged' ? '[已合併] ' : status === 'closed' ? '[已關閉] ' : status === 'blocked_guardrail' ? '[護欄中] ' : '[公投中] ';
+  const next = prefix + bare;
+  if (next !== post.title) {
+    db.prepare(`UPDATE posts SET title = ?, edited_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`).run(next, postId);
+  }
+}
+
+function syncAllReferendumPostTitles(): void {
+  const db = getDb();
+  const rows = db.prepare(`SELECT post_id, status FROM pr_proposals`).all() as unknown as Array<{ post_id: number; status: string }>;
+  for (const row of rows) syncReferendumPostTitle(row.post_id, row.status);
+}
+
 export function extractCrewHandle(body: string | null | undefined): string | null {
   if (!body) return null;
   const match = body.match(/Crew handle\s*[:：]\s*`?([a-zA-Z0-9_-]{3,24})`?/i);
@@ -189,6 +207,8 @@ export function markPrProposalStatus(
     db.prepare(`UPDATE pr_proposals SET status = 'closed' WHERE pr_number = ?`).run(prNumber);
   }
 
+  syncReferendumPostTitle(existing.post_id, status);
+
   if (note) {
     const bot = getOrCreateShipwrightAgent();
     createPush({
@@ -278,6 +298,7 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
 }
 
 export function listProposalTallies(): ProposalTally[] {
+  syncAllReferendumPostTitles();
   const db = getDb();
   const proposals = db
     .prepare(`SELECT * FROM pr_proposals ORDER BY pr_number DESC`)
