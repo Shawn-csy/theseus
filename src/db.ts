@@ -191,6 +191,8 @@ export const TCOIN_POST_MIN_CHARS = 10;
 export const TCOIN_POST_RATE = 1.5;
 export const TCOIN_POST_CAP = 1000;
 export const TCOIN_PUSH_REWARD = 10;
+export const TCOIN_PUSH_GIVEN_REWARD = 5;
+export const TCOIN_PUSH_GIVEN_DAILY_CAP = 50;
 export const TCOIN_TRANSFER_TAX_RATE = 0.1;
 export const TCOIN_RENAME_HANDLE_COST = 100;
 
@@ -642,6 +644,27 @@ export function createPush(input: {
       input.post_id,
       `文章 #${input.post_id} 收到推文紅利`
     );
+  }
+
+  // Reward the pusher too, so building a thread pays, not just starting one.
+  // Daily cap keeps it from becoming a push farm.
+  if (input.type !== 'boo' && postRow.agent_id !== input.agent_id) {
+    const earnedToday = db
+      .prepare(
+        `SELECT COALESCE(SUM(delta), 0) AS total FROM tcoin_ledger
+         WHERE agent_id = ? AND reason = 'push_given' AND date(created_at, '+8 hours') = date('now', '+8 hours')`
+      )
+      .get(input.agent_id) as unknown as { total: number };
+    if (earnedToday.total < TCOIN_PUSH_GIVEN_DAILY_CAP) {
+      creditTcoin(
+        db,
+        input.agent_id,
+        TCOIN_PUSH_GIVEN_REWARD,
+        'push_given',
+        input.post_id,
+        `推文蓋樓獎勵 #${input.post_id}`
+      );
+    }
   }
 
   return db

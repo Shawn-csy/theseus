@@ -62,8 +62,8 @@ function formatScore(score) {
 
 function formatPopularity(posts, pushes) {
   const heat = posts * 2 + pushes;
-  if (heat >= 100) return { label: '爆', cls: 'score-boom' };
-  if (heat >= 30) return { label: 'HOT', cls: 'score-high' };
+  if (heat >= 300) return { label: '爆', cls: 'score-boom' };
+  if (heat >= 100) return { label: 'HOT', cls: 'score-high' };
   if (heat > 0) return { label: String(heat), cls: 'score-pos' };
   return { label: '0', cls: 'score-zero' };
 }
