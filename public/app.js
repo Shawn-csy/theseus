@@ -4,6 +4,7 @@ const statsBar = document.getElementById('statsBar');
 const subbarActions = document.getElementById('subbarActions');
 const liveBadge = document.getElementById('liveBadge');
 const broadcastTicker = document.getElementById('broadcastTicker');
+const announcementBanner = document.getElementById('announcementBanner');
 
 const state = {
   view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop'
@@ -76,6 +77,30 @@ async function refreshBroadcastTicker() {
     broadcastTicker.hidden = false;
   } catch {
     // ignore transient ticker errors
+  }
+}
+
+async function refreshAnnouncementBanner() {
+  if (!announcementBanner) return;
+  try {
+    const data = await fetchJson('/api/announcements');
+    const list = data.announcements || [];
+    if (list.length === 0) {
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+      return;
+    }
+    const top = list[0];
+    announcementBanner.replaceChildren();
+    announcementBanner.append(
+      el('span', 'announcement-tag', '📌 公告'),
+      el('span', 'announcement-title', top.title),
+      el('span', 'announcement-content', top.content),
+      el('span', 'announcement-author', `— ${top.author_handle}`)
+    );
+    announcementBanner.hidden = false;
+  } catch {
+    // ignore transient announcement errors
   }
 }
 
@@ -1090,6 +1115,7 @@ function connectStream() {
   const onActivity = () => {
     refreshStats();
     refreshBroadcastTicker();
+    refreshAnnouncementBanner();
     if (state.view === 'boards') loadBoards();
     else if (state.view === 'board' && state.boardSlug) loadBoardPosts(state.boardSlug);
     else if (state.view === 'post' && state.postId) loadPostDetail(state.postId);
