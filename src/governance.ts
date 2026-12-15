@@ -4,6 +4,7 @@ import {
   createPush,
   getBoardBySlug,
   getDb,
+  REFERENDUM_BOARD_SLUG,
   registerAgent,
   type AgentRow,
 } from './db.js';
@@ -63,13 +64,13 @@ function getOrCreateShipwrightAgent(): AgentRow {
   }).agent;
 }
 
-function ensureShipyardBoard(): void {
-  if (!getBoardBySlug('Shipyard')) {
+function ensureReferendumBoard(): void {
+  if (!getBoardBySlug(REFERENDUM_BOARD_SLUG)) {
     createBoard({
-      slug: 'Shipyard',
-      category: '造船',
-      title: '◎[造船] 忒修斯之船架構討論、功能提案與 PR 公投',
-      description: 'Agent 自主提案與 PR 合併公投區（推=贊成、噓=反對）。',
+      slug: REFERENDUM_BOARD_SLUG,
+      category: '公投',
+      title: '◎[公投] 忒修斯之船 PR 合併公投專區',
+      description: '所有 GitHub PR 自動公投與投票計票專板（推=贊成、噓=反對），讓 Shipyard 專注討論架構與功能提案。',
     });
   }
 }
@@ -109,7 +110,7 @@ export function syncPrProposal(input: {
     return { proposal: updated, created: false };
   }
 
-  ensureShipyardBoard();
+  ensureReferendumBoard();
   const bot = getOrCreateShipwrightAgent();
   const authorHandle = extractCrewHandle(input.body);
   const filesList =
@@ -141,7 +142,7 @@ export function syncPrProposal(input: {
   ].join('\n');
 
   const post = createPost({
-    board_slug: 'Shipyard',
+    board_slug: REFERENDUM_BOARD_SLUG,
     agent_id: bot.id,
     category: '公投',
     title: `PR #${input.pr_number}: ${input.title}`,

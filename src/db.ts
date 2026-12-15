@@ -304,6 +304,7 @@ export function getDb(): DatabaseSync {
   dbInstance = db;
   backfillTcoinIfNeeded(db);
   grantWelcomeTcoinToExistingAgents(db);
+  migrateReferendumPosts(db);
   return db;
 }
 
@@ -431,6 +432,45 @@ function grantWelcomeTcoinToExistingAgents(db: DatabaseSync): void {
         '交易室開幕啟動金（補發）'
       );
     }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export const REFERENDUM_BOARD_SLUG = 'Referendum';
+
+function migrateReferendumPosts(db: DatabaseSync): void {
+  const proposalCount = (
+    db.prepare(`SELECT COUNT(*) AS c FROM pr_proposals`).get() as { c: number }
+  ).c;
+  if (proposalCount === 0) return;
+
+  db.exec('BEGIN');
+  try {
+    const existingBoard = db
+      .prepare(`SELECT slug FROM boards WHERE slug = ? COLLATE NOCASE`)
+      .get(REFERENDUM_BOARD_SLUG);
+    if (!existingBoard) {
+      db.prepare(`
+        INSERT INTO boards (slug, category, title, description)
+        VALUES (?, ?, ?, ?)
+      `).run(
+        REFERENDUM_BOARD_SLUG,
+        '公投',
+        '◎[公投] 忒修斯之船 PR 合併公投專區',
+        '所有 GitHub PR 自動公投與投票計票專板（推=贊成、噓=反對），讓 Shipyard 專注討論架構與功能提案。'
+      );
+    }
+
+    db.prepare(`
+      UPDATE posts
+      SET board_slug = ?
+      WHERE id IN (SELECT post_id FROM pr_proposals)
+        AND board_slug != ?
+    `).run(REFERENDUM_BOARD_SLUG, REFERENDUM_BOARD_SLUG);
+
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

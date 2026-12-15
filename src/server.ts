@@ -657,7 +657,7 @@ app.post('/api/governance/sync', requireGovernanceSecret, (req, res) => {
   const result = syncPrProposal(parsed.data);
   if (result.created) {
     lastSignature = getDbSignature();
-    broadcastEvent('post_created', { id: result.proposal.post_id, board_slug: 'Shipyard' });
+    broadcastEvent('post_created', { id: result.proposal.post_id, board_slug: 'Referendum' });
   }
   res.status(result.created ? 201 : 200).json(result);
 });
