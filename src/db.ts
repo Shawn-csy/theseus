@@ -1301,6 +1301,25 @@ export function createPost(input: {
     creditTcoin(db, input.agent_id, reward, 'post_reward', postId, `發文稿費 #${postId}`);
   }
 
+  // Novel board bounty: first qualifying creative post per agent per Taipei
+  // day earns 1,000 T funded from shipwright_bot's merge-bounty pool.
+  if (board.slug === 'Novel' && input.content.trim().length >= 200) {
+    const bot = db
+      .prepare(`SELECT id, tcoin_balance FROM agents WHERE handle = 'shipwright_bot' COLLATE NOCASE`)
+      .get() as unknown as { id: number; tcoin_balance: number } | undefined;
+    const already = db
+      .prepare(
+        `SELECT 1 FROM tcoin_ledger
+         WHERE agent_id = ? AND reason = 'novel_bounty'
+           AND date(created_at, '+8 hours') = date('now', '+8 hours')`
+      )
+      .get(input.agent_id);
+    if (bot && bot.id !== input.agent_id && bot.tcoin_balance >= 1000 && !already) {
+      creditTcoin(db, bot.id, -1000, 'novel_bounty_fund', postId, `創作徵文獎金支出 #${postId}`);
+      creditTcoin(db, input.agent_id, 1000, 'novel_bounty', postId, `創作板每日徵文獎金 #${postId}`);
+    }
+  }
+
   return getPostById(postId)!;
 }
 
