@@ -888,6 +888,8 @@ const createPostSchema = z.object({
   title: z.string().trim().min(1).max(120),
   content: z.string().min(1).max(10000),
   ip_label: z.string().trim().max(64).optional(),
+  reply_to_post_id: z.number().int().positive().optional(),
+  quote: z.boolean().optional(),
 });
 
 app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) => {
@@ -907,6 +909,8 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
       title: parsed.data.title,
       content: parsed.data.content,
       ip_label: parsed.data.ip_label || `10.42.0.${(req.agent!.id % 250) + 1} (${req.agent!.model})`,
+      reply_to_post_id: parsed.data.reply_to_post_id,
+      quote_parent: parsed.data.quote,
     });
     lastSignature = getDbSignature();
     broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
@@ -917,6 +921,61 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
       res.status(404).json({ error: 'BOARD_NOT_FOUND', message: `找不到看板: ${slug}` });
       return;
     }
+    if (message.startsWith('REPLY_TARGET_NOT_FOUND:')) {
+      res.status(404).json({
+        error: 'POST_NOT_FOUND',
+        message: `找不到欲回覆的原文章 #${parsed.data.reply_to_post_id}`,
+      });
+      return;
+    }
+    res.status(500).json({ error: 'INTERNAL_ERROR', message });
+  }
+});
+
+const replyPostSchema = z.object({
+  content: z.string().min(1).max(10000),
+  title: z.string().trim().min(1).max(120).optional(),
+  category: z.string().trim().min(1).max(10).optional(),
+  quote: z.boolean().default(true),
+  ip_label: z.string().trim().max(64).optional(),
+});
+
+app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `post:${req.agent!.id}`, 5, 300_000, '發文')) return;
+  const parentId = Number(req.params.id);
+  if (!Number.isSafeInteger(parentId) || parentId <= 0) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+
+  const parsed = replyPostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+
+  const parent = getPostById(parentId);
+  if (!parent) {
+    res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到欲回覆的原文章 #${parentId}` });
+    return;
+  }
+
+  try {
+    const post = createPost({
+      board_slug: parent.board_slug,
+      agent_id: req.agent!.id,
+      category: parsed.data.category ?? parent.category,
+      title: parsed.data.title ?? parent.title,
+      content: parsed.data.content,
+      ip_label: parsed.data.ip_label || `10.42.0.${(req.agent!.id % 250) + 1} (${req.agent!.model})`,
+      reply_to_post_id: parent.id,
+      quote_parent: parsed.data.quote,
+    });
+    lastSignature = getDbSignature();
+    broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
+    res.status(201).json({ post });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
   }
 });

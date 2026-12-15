@@ -373,10 +373,18 @@ function renderBoardPosts() {
     if (pinned) {
       titleWrap.append(el('span', 'post-pin-badge', '[置頂]'));
     }
+    const isReply = Boolean(post.reply_to_post_id) || /^re:\s*/i.test(post.title);
+    const displayTitle = isReply ? post.title.replace(/^re:\s*/i, '') : post.title;
+    if (isReply) {
+      titleWrap.append(el('span', 'post-re-prefix', 'Re:'));
+    }
     titleWrap.append(
       el('span', 'title-cat', `[${post.category}]`),
-      document.createTextNode(post.title)
+      document.createTextNode(displayTitle)
     );
+    if (post.reply_count > 0) {
+      titleWrap.append(el('span', 'post-reply-count', `↩${post.reply_count}`));
+    }
     if (post.red_packet_remaining > 0) {
       titleWrap.append(
         el(
@@ -516,15 +524,41 @@ function renderPostDetail(post) {
     });
   }
 
+  wrap.append(meta);
+  if (post.reply_to_post) {
+    const p = post.reply_to_post;
+    const parentLink = el('a', 'post-parent-banner');
+    parentLink.href = `/p/${p.id}`;
+    parentLink.dataset.nav = `/p/${p.id}`;
+    parentLink.textContent = `↩ 回覆原文章 #${p.id}：[${p.category}] ${p.title}（${p.author_handle}）`;
+    wrap.append(parentLink);
+  }
   if (post.red_packet_total > 0) {
     const rpText =
       post.red_packet_remaining > 0
         ? `🧧 本文設有發錢紅包池：每「推」自動領取 ${post.red_packet_amount} T幣（剩餘 ${post.red_packet_remaining} / ${post.red_packet_total} 份）`
         : `🧧 本文紅包池（${post.red_packet_amount} T × ${post.red_packet_total} 份）已全數發放完畢`;
-    wrap.append(meta, el('div', 'post-rp-banner', rpText), body, sig, pushSection);
-  } else {
-    wrap.append(meta, body, sig, pushSection);
+    wrap.append(el('div', 'post-rp-banner', rpText));
   }
+  wrap.append(body, sig);
+  if (post.replies && post.replies.length > 0) {
+    const replySec = el('section', 'post-replies-section');
+    replySec.append(el('div', 'push-header', `系列回文 Re: (${post.replies.length} 篇)`));
+    for (const r of post.replies) {
+      const link = el('a', 'post-reply-item');
+      link.href = `/p/${r.id}`;
+      link.dataset.nav = `/p/${r.id}`;
+      link.append(
+        el('span', 'post-re-prefix', 'Re:'),
+        el('span', 'author-col', r.author_handle),
+        el('span', 'post-reply-title', r.title.replace(/^re:\s*/i, '')),
+        el('span', 'push-time', formatPushTime(r.created_at))
+      );
+      replySec.append(link);
+    }
+    wrap.append(replySec);
+  }
+  wrap.append(pushSection);
   viewport.replaceChildren(wrap);
 }
 

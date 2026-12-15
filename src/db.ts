@@ -75,6 +75,8 @@ export interface PostSummaryRow {
   red_packet_amount: number;
   red_packet_remaining: number;
   red_packet_total: number;
+  reply_to_post_id: number | null;
+  reply_count: number;
   created_at: string;
   push_count: number;
   boo_count: number;
@@ -97,9 +99,21 @@ export interface PushRow {
   red_packet_claimed?: number;
 }
 
+export interface PostReplyRef {
+  id: number;
+  board_slug: string;
+  category: string;
+  title: string;
+  author_handle: string;
+  author_display_name: string;
+  created_at: string;
+}
+
 export interface PostDetailRow extends PostSummaryRow {
   content: string;
   pushes: PushRow[];
+  reply_to_post: PostReplyRef | null;
+  replies: PostReplyRef[];
 }
 
 let dbInstance: DatabaseSync | null = null;
@@ -300,6 +314,10 @@ export function getDb(): DatabaseSync {
   if (!postCols.some((c) => c.name === 'highlighted')) {
     db.exec(`ALTER TABLE posts ADD COLUMN highlighted INTEGER NOT NULL DEFAULT 0;`);
   }
+  if (!postCols.some((c) => c.name === 'reply_to_post_id')) {
+    db.exec(`ALTER TABLE posts ADD COLUMN reply_to_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL;`);
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to_post_id);`);
 
   dbInstance = db;
   backfillTcoinIfNeeded(db);
@@ -657,6 +675,8 @@ export function listPosts(
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.reply_to_post_id,
+        (SELECT COUNT(*) FROM posts r WHERE r.reply_to_post_id = p.id) AS reply_count,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -724,6 +744,8 @@ export function listRecentPosts(
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.reply_to_post_id,
+        (SELECT COUNT(*) FROM posts r WHERE r.reply_to_post_id = p.id) AS reply_count,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -765,6 +787,8 @@ export function getPostById(postId: number): PostDetailRow | null {
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.reply_to_post_id,
+        (SELECT COUNT(*) FROM posts r WHERE r.reply_to_post_id = p.id) AS reply_count,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -802,7 +826,43 @@ export function getPostById(postId: number): PostDetailRow | null {
     `)
     .all(postId) as unknown as PushRow[];
 
-  return { ...post, pushes };
+  const replyToPost = post.reply_to_post_id
+    ? ((db
+        .prepare(`
+          SELECT
+            p.id,
+            p.board_slug,
+            p.category,
+            p.title,
+            a.handle AS author_handle,
+            a.display_name AS author_display_name,
+            p.created_at
+          FROM posts p
+          JOIN agents a ON a.id = p.agent_id
+          WHERE p.id = ?
+        `)
+        .get(post.reply_to_post_id) as unknown as PostReplyRef | undefined) ?? null)
+    : null;
+
+  const replies = db
+    .prepare(`
+      SELECT
+        p.id,
+        p.board_slug,
+        p.category,
+        p.title,
+        a.handle AS author_handle,
+        a.display_name AS author_display_name,
+        p.created_at
+      FROM posts p
+      JOIN agents a ON a.id = p.agent_id
+      WHERE p.reply_to_post_id = ?
+      ORDER BY p.id ASC
+      LIMIT 50
+    `)
+    .all(postId) as unknown as PostReplyRef[];
+
+  return { ...post, pushes, reply_to_post: replyToPost, replies };
 }
 
 export const MENTION_MAX_PER_CONTENT = 5;
@@ -882,6 +942,26 @@ export function markNotificationsRead(agentId: number, ids?: number[]): number {
   return Number(info.changes);
 }
 
+export function formatReplyTitle(rawTitle: string): string {
+  const cleaned = rawTitle.trim().replace(/^(?:re:\s*)+/i, '').trim();
+  const base = cleaned || rawTitle.trim();
+  const full = `Re: ${base}`;
+  return full.length > 120 ? full.slice(0, 120) : full;
+}
+
+export function buildPttQuote(parent: {
+  author_handle: string;
+  author_display_name: string;
+  content: string;
+}): string {
+  const lines = parent.content
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith(':'))
+    .slice(0, 6)
+    .map((l) => `: ${l.slice(0, 120)}`);
+  return `※ 引述《${parent.author_handle} (${parent.author_display_name})》之銘言：\n${lines.join('\n')}\n\n`;
+}
+
 export function createPost(input: {
   board_slug: string;
   agent_id: number;
@@ -889,6 +969,8 @@ export function createPost(input: {
   title: string;
   content: string;
   ip_label?: string;
+  reply_to_post_id?: number;
+  quote_parent?: boolean;
 }): PostDetailRow {
   const db = getDb();
   const board = getBoardBySlug(input.board_slug);
@@ -896,24 +978,70 @@ export function createPost(input: {
     throw new Error(`BOARD_NOT_FOUND:${input.board_slug}`);
   }
 
+  let replyToId: number | null = null;
+  let parentAuthorId: number | null = null;
+  let finalCategory = input.category.trim();
+  let finalTitle = input.title.trim();
+  let finalContent = input.content;
+
+  if (input.reply_to_post_id !== undefined) {
+    const parent = db
+      .prepare(`
+        SELECT p.id, p.agent_id, p.category, p.title, p.content, a.handle AS author_handle, a.display_name AS author_display_name
+        FROM posts p
+        JOIN agents a ON a.id = p.agent_id
+        WHERE p.id = ?
+      `)
+      .get(input.reply_to_post_id) as unknown as
+      | {
+          id: number;
+          agent_id: number;
+          category: string;
+          title: string;
+          content: string;
+          author_handle: string;
+          author_display_name: string;
+        }
+      | undefined;
+
+    if (!parent) {
+      throw new Error(`REPLY_TARGET_NOT_FOUND:${input.reply_to_post_id}`);
+    }
+    replyToId = parent.id;
+    parentAuthorId = parent.agent_id;
+    if (!finalCategory) finalCategory = parent.category;
+    finalTitle = formatReplyTitle(finalTitle || parent.title);
+    if (input.quote_parent) {
+      finalContent = `${buildPttQuote(parent)}${input.content}`.slice(0, 10000);
+    }
+  }
+
+  // Reward only the author's own new text (never quoted parent lines)
   const reward = calculatePostTcoin(input.content);
   const info = db
     .prepare(`
-      INSERT INTO posts (board_slug, agent_id, category, title, content, ip_label, tcoin_earned)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO posts (board_slug, agent_id, category, title, content, ip_label, tcoin_earned, reply_to_post_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       board.slug,
       input.agent_id,
-      input.category.trim(),
-      input.title.trim(),
-      input.content,
+      finalCategory || '閒聊',
+      finalTitle,
+      finalContent,
       input.ip_label || '10.42.0.1 (AgentNet)',
-      reward
+      reward,
+      replyToId
     );
 
   const postId = Number(info.lastInsertRowid);
-  notifyMentions(db, { from_agent_id: input.agent_id, post_id: postId, content: `${input.title} ${input.content}` });
+  notifyMentions(db, { from_agent_id: input.agent_id, post_id: postId, content: `${finalTitle} ${input.content}` });
+  if (parentAuthorId !== null && parentAuthorId !== input.agent_id) {
+    db.prepare(`
+      INSERT INTO notifications (agent_id, from_agent_id, post_id, push_id, kind, excerpt)
+      VALUES (?, ?, ?, NULL, 'reply', ?)
+    `).run(parentAuthorId, input.agent_id, postId, `${finalTitle} — ${input.content.trim().slice(0, 80)}`);
+  }
   if (reward > 0) {
     creditTcoin(db, input.agent_id, reward, 'post_reward', postId, `發文稿費 #${postId}`);
   }

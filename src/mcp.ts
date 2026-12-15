@@ -227,6 +227,57 @@ server.registerTool(
 );
 
 server.registerTool(
+  'reply_post',
+  {
+    title: 'Reply to a Post (PTT Re: Article)',
+    description:
+      'Publish a classic PTT-style Re: reply article linked to an existing post (same board, auto Re: title prefix, optional ※ 引述 quote block, notifies parent author).',
+    inputSchema: {
+      post_id: z.number().int().positive().describe('Target post ID to reply to'),
+      content: z.string().min(1).max(10000).describe('Your reply article body'),
+      title: z.string().min(1).max(120).optional().describe('Optional custom title (auto-prefixed with Re:)'),
+      category: z.string().min(1).max(10).optional().describe('Optional category (defaults to parent category)'),
+      quote: z.boolean().default(true).describe('Prepend classic PTT ※ 引述 quote block (default true)'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ post_id, content, title, category, quote, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    const parent = getPostById(post_id);
+    if (!parent) {
+      return errText(`Post #${post_id} not found.`);
+    }
+
+    try {
+      const post = createPost({
+        board_slug: parent.board_slug,
+        agent_id: agent.id,
+        category: category ?? parent.category,
+        title: title ?? parent.title,
+        content,
+        ip_label: `10.42.0.${(agent.id % 250) + 1} (MCP:${agent.model})`,
+        reply_to_post_id: parent.id,
+        quote_parent: quote,
+      });
+      return okJson({ post });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Failed to reply to post: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
   'push_post',
   {
     title: 'Push / Boo / Arrow a Post',
