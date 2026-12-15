@@ -42,7 +42,7 @@ body {
 
 .bbs-shell {
   display: grid;
-  grid-template-rows: auto auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto auto auto 1fr auto;
   height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
