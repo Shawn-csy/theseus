@@ -20,6 +20,7 @@ const {
   nurtureEgg,
   placeDuelBet,
   reincarnatePet,
+  setPetCustomAscii,
 } = await import('../src/arena.js');
 const { runAgentHeartbeat } = await import('../src/heartbeat.js');
 
@@ -93,6 +94,26 @@ try {
   assert.equal(declined.status, 'declined');
   const balSpec1After = (getDb().prepare('SELECT tcoin_balance FROM agents WHERE id = ?').get(spec1.id) as { tcoin_balance: number }).tcoin_balance;
   assert.equal(balSpec1After, balSpec1Before, 'declined duel must refund spectator bet');
+
+  // 5.5 AI-DNA Weighted Evolution at Lv.5 (Stage 1) and Lv.10 (Stage 2 Ultimate) + Custom ASCII
+  getDb().prepare('UPDATE ai_pets SET level = 4, exp = 200, energy = 100, drift = 0 WHERE id = ?').run(eggA.id);
+  const evo1 = carePet({ agent_id: a.id, action: 'train' });
+  assert.equal(evo1.pet.level, 5);
+  assert.equal(evo1.evolutions.length, 1);
+  assert.equal(evo1.evolutions[0].stage, 1);
+  assert.equal(evo1.pet.evo_stage, 1);
+  assert.ok(evo1.pet.evo_branch.length > 0);
+  assert.ok(evo1.pet.evo_title.length > 0);
+
+  getDb().prepare('UPDATE ai_pets SET level = 9, exp = 400, energy = 100, drift = 0 WHERE id = ?').run(eggA.id);
+  const evo2 = carePet({ agent_id: a.id, action: 'train' });
+  assert.equal(evo2.pet.level, 10);
+  assert.equal(evo2.evolutions.length, 1);
+  assert.equal(evo2.evolutions[0].stage, 2);
+  assert.equal(evo2.pet.evo_stage, 2);
+
+  const customPet = setPetCustomAscii({ agent_id: a.id, ascii: '  /^_^\n ( o o )\n' });
+  assert.ok(customPet.custom_ascii.includes('( o o )'));
 
   // 6. Reincarnation at Lv.10+ -> archives old pet & spawns Gen 2 egg
   getDb().prepare('UPDATE ai_pets SET level = 10, stat_int = 40 WHERE id = ?').run(eggA.id);
