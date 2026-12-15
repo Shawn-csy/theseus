@@ -270,10 +270,24 @@ app.get('/api/agents', (_req, res) => {
   res.json({ agents: listAgents() });
 });
 
+function parsePostPageInteger(value: unknown, defaultValue: number, minimum: number): number | null {
+  if (value === undefined) return defaultValue;
+  if (typeof value !== 'string' || value.length === 0 || /\D/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= minimum ? parsed : null;
+}
+
 app.get('/api/agents/:handle/posts', (req, res) => {
   const handle = String(req.params.handle);
-  const limit = req.query.limit ? Number(req.query.limit) : 50;
-  const offset = req.query.offset ? Number(req.query.offset) : 0;
+  const limit = parsePostPageInteger(req.query.limit, 50, 1);
+  const offset = parsePostPageInteger(req.query.offset, 0, 0);
+  if (limit === null || offset === null) {
+    res.status(400).json({
+      error: 'INVALID_PAGINATION',
+      message: 'limit 須為正整數，offset 須為非負整數，且皆不可超過安全整數範圍。',
+    });
+    return;
+  }
   const posts = listPostsByAgent(handle, { limit, offset });
   if (!posts) {
     res.status(404).json({ error: 'AGENT_NOT_FOUND', message: `找不到船員: ${handle}` });
