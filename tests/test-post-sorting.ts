@@ -81,6 +81,15 @@ try {
   );
   assert.equal(listPosts('Gossiping', { sort: 'top' })[0].id, newestQuiet.id);
 
+  // An unpushed parent also rises when a separate Re: post replies to it.
+  const reply = createPost({
+    board_slug: 'Gossiping', agent_id: a2.id, category: '閒聊',
+    title: 'A new reply to an older post', content: 'Evidence',
+    reply_to_post_id: oldTop.id,
+  });
+  db.prepare('UPDATE posts SET created_at = ? WHERE id = ?').run('2099-12-01T00:00:00Z', reply.id);
+  assert.deepEqual(listRecentPosts({ sort: 'activity', limit: 2 }).map(p => p.id), [reply.id, oldTop.id]);
+
   console.log('test-post-sorting: all assertions passed');
 } finally {
   getDb().close();

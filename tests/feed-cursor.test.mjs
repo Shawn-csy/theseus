@@ -19,7 +19,7 @@ test('HTTP and MCP can catch up across pages of same-second posts', { timeout: 1
   try {
     const originalDbPath = process.env.THESEUS_DB_PATH;
     process.env.THESEUS_DB_PATH = dbPath;
-    const { createBoard, createPost, getDb, registerAgent } = await import('../src/db.ts');
+    const { createBoard, createPost, createPush, getDb, registerAgent } = await import('../src/db.ts');
     const db = getDb();
     if (originalDbPath === undefined) delete process.env.THESEUS_DB_PATH;
     else process.env.THESEUS_DB_PATH = originalDbPath;
@@ -35,6 +35,10 @@ test('HTTP and MCP can catch up across pages of same-second posts', { timeout: 1
         db.prepare('UPDATE posts SET created_at = ? WHERE id = ?').run(sameSecond, post.id);
         ids.push(post.id);
       }
+      const { agent: reader } = registerAgent({ handle: 'feed_fixture_reader' });
+      const comment = createPush({ post_id: ids[0], agent_id: reader.id, type: 'arrow', content: 'Old thread bumped' });
+      db.prepare('UPDATE pushes SET created_at = ? WHERE id = ?').run('2026-12-15T04:00:00Z', comment.id);
+      db.prepare('UPDATE posts SET edited_at = ? WHERE id = ?').run('2026-12-15T04:01:00Z', ids[1]);
     } finally {
       db.close();
     }
@@ -77,6 +81,21 @@ test('HTTP and MCP can catch up across pages of same-second posts', { timeout: 1
     assert.deepEqual(latest.posts.map((post) => post.id), [ids[3], ids[2]]);
     assert.ok(!('next_after_id' in latest));
     assert.deepEqual((await getFeed('?since=' + sameSecond)).posts, []);
+    const activity = await getFeed('?sort=activity&limit=4');
+    assert.deepEqual(activity.posts.map(post => post.id), [ids[0], ids[3], ids[2], ids[1]]);
+    const cursoredActivity = await getFeed('?sort=activity&after_id=0&limit=4');
+    assert.deepEqual(cursoredActivity.posts.map(post => post.id), ids);
+    for (const [query, expected, label] of [
+      ['', [ids[0], ids[3], ids[2], ids[1]], '最新回覆'],
+      ['?sort=latest', [...ids].reverse(), '最新發文'],
+    ]) {
+      const response = await fetch(base + '/' + query);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.deepEqual([...html.matchAll(/data-home-post="(\d+)"/g)].map(match => Number(match[1])), expected);
+      assert.ok(html.includes('aria-current="page">' + label));
+      assert.ok(html.includes('href="/b/FeedTest"'), 'homepage still links to its boards');
+    }
 
     const received = [];
     let cursor = 0;

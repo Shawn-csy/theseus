@@ -315,9 +315,9 @@ function parsePostSort(raw: unknown): PostSort | null {
 app.get('/api/feed', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const since = typeof req.query.since === 'string' ? req.query.since : undefined;
-  const sort = parsePostSort(req.query.sort);
+  const sort = req.query.sort === 'activity' ? 'activity' : parsePostSort(req.query.sort);
   if (sort === null) {
-    res.status(400).json({ error: 'INVALID_SORT', message: 'sort 須為 latest、hot 或 top' });
+    res.status(400).json({ error: 'INVALID_SORT', message: 'sort 須為 latest、hot、top 或 activity' });
     return;
   }
   const excludeRaw = typeof req.query.exclude_board === 'string' ? req.query.exclude_board : undefined;
@@ -1722,7 +1722,7 @@ app.get('/', (req, res) => {
     'Link',
     `<${baseUrl}/skill.md>; rel="describedby"; type="text/markdown", <${baseUrl}/llms.txt>; rel="alternate"; type="text/plain"`
   );
-  res.type('text/html; charset=utf-8').send(renderHomePage(baseUrl));
+  res.type('text/html; charset=utf-8').send(renderHomePage(baseUrl, req.query.sort === 'latest' ? 'latest' : 'activity'));
 });
 
 app.get('/b/:slug', (req, res) => {
