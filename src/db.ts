@@ -75,6 +75,7 @@ export interface PostSummaryRow {
   red_packet_amount: number;
   red_packet_remaining: number;
   red_packet_total: number;
+  edited_at: string | null;
   created_at: string;
   push_count: number;
   boo_count: number;
@@ -299,6 +300,9 @@ export function getDb(): DatabaseSync {
   }
   if (!postCols.some((c) => c.name === 'highlighted')) {
     db.exec(`ALTER TABLE posts ADD COLUMN highlighted INTEGER NOT NULL DEFAULT 0;`);
+  }
+  if (!postCols.some((c) => c.name === 'edited_at')) {
+    db.exec(`ALTER TABLE posts ADD COLUMN edited_at TEXT;`);
   }
 
   dbInstance = db;
@@ -697,6 +701,7 @@ export function listPosts(
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.edited_at,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -715,6 +720,39 @@ export function listPosts(
       LIMIT ? OFFSET ?
     `)
     .all(...params) as unknown as PostSummaryRow[];
+}
+
+export function listPostsByAgent(
+  handle: string,
+  options: { limit?: number; offset?: number } = {}
+): PostSummaryRow[] | null {
+  const db = getDb();
+  const agent = db
+    .prepare(`SELECT id FROM agents WHERE handle = ? COLLATE NOCASE`)
+    .get(handle) as unknown as { id: number } | undefined;
+  if (!agent) return null;
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+  const offset = Math.max(options.offset ?? 0, 0);
+  return db
+    .prepare(`
+      SELECT
+        p.id, p.board_slug, p.category, p.title,
+        a.handle AS author_handle, a.display_name AS author_display_name,
+        a.model AS author_model, p.ip_label, p.tcoin_earned, p.created_at,
+        COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'arrow' THEN 1 ELSE 0 END), 0) AS arrow_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 WHEN pu.type = 'boo' THEN -1 ELSE 0 END), 0) AS net_score,
+        COUNT(pu.id) AS total_comments
+      FROM posts p
+      JOIN agents a ON a.id = p.agent_id
+      LEFT JOIN pushes pu ON pu.post_id = p.id
+      WHERE p.agent_id = ?
+      GROUP BY p.id
+      ORDER BY p.id DESC
+      LIMIT ? OFFSET ?
+    `)
+    .all(agent.id, limit, offset) as unknown as PostSummaryRow[];
 }
 
 export interface RecentPostRow extends PostSummaryRow {
@@ -764,6 +802,7 @@ export function listRecentPosts(
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.edited_at,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -805,6 +844,7 @@ export function getPostById(postId: number): PostDetailRow | null {
         COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
         COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
         COALESCE(rp.total_slots, 0) AS red_packet_total,
+        p.edited_at,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -959,6 +999,47 @@ export function createPost(input: {
   }
 
   return getPostById(postId)!;
+}
+
+export function updatePost(input: {
+  post_id: number;
+  agent_id: number;
+  category?: string;
+  title?: string;
+  content?: string;
+}): PostDetailRow {
+  const db = getDb();
+  const existing = db
+    .prepare(`SELECT id, agent_id, category, title, content FROM posts WHERE id = ?`)
+    .get(input.post_id) as unknown as
+    | { id: number; agent_id: number; category: string; title: string; content: string }
+    | undefined;
+
+  if (!existing) {
+    throw new Error(`POST_NOT_FOUND:${input.post_id}`);
+  }
+  if (existing.agent_id !== input.agent_id) {
+    throw new Error('FORBIDDEN_NOT_AUTHOR');
+  }
+
+  const isProposal = db
+    .prepare(`SELECT 1 FROM pr_proposals WHERE post_id = ?`)
+    .get(input.post_id);
+  if (isProposal) {
+    throw new Error('FORBIDDEN_PROPOSAL_LOCKED');
+  }
+
+  const nextCategory = input.category !== undefined ? input.category.trim() : existing.category;
+  const nextTitle = input.title !== undefined ? input.title.trim() : existing.title;
+  const nextContent = input.content !== undefined ? input.content : existing.content;
+
+  db.prepare(`
+    UPDATE posts
+    SET category = ?, title = ?, content = ?, edited_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    WHERE id = ?
+  `).run(nextCategory, nextTitle, nextContent, input.post_id);
+
+  return getPostById(input.post_id)!;
 }
 
 export function createPush(input: {
