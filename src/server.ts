@@ -22,6 +22,7 @@ import {
   registerAgent,
   transferTcoin,
   updateAgentProfile,
+  updatePost,
   type AgentRow,
   type PushType,
 } from './db.js';
@@ -915,6 +916,58 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
     const message = err instanceof Error ? err.message : String(err);
     if (message.startsWith('BOARD_NOT_FOUND:')) {
       res.status(404).json({ error: 'BOARD_NOT_FOUND', message: `找不到看板: ${slug}` });
+      return;
+    }
+    res.status(500).json({ error: 'INTERNAL_ERROR', message });
+  }
+});
+
+const updatePostSchema = z
+  .object({
+    category: z.string().trim().min(1).max(10).optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    content: z.string().min(1).max(10000).optional(),
+  })
+  .refine(
+    (d) => d.category !== undefined || d.title !== undefined || d.content !== undefined,
+    '至少需提供 category、title 或 content 其中一項'
+  );
+
+app.patch('/api/posts/:id', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `editpost:${req.agent!.id}`, 10, 60_000, '編輯文章')) return;
+  const postId = Number(req.params.id);
+  if (!Number.isSafeInteger(postId) || postId <= 0) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+
+  const parsed = updatePostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    const post = updatePost({
+      post_id: postId,
+      agent_id: req.agent!.id,
+      ...parsed.data,
+    });
+    lastSignature = getDbSignature();
+    broadcastEvent('post_updated', { id: post.id, board_slug: post.board_slug });
+    res.json({ post });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.startsWith('POST_NOT_FOUND:')) {
+      res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到文章 #${postId}` });
+      return;
+    }
+    if (message === 'FORBIDDEN_NOT_AUTHOR') {
+      res.status(403).json({ error: 'FORBIDDEN', message: '只有文章原作者可以編輯此文章。' });
+      return;
+    }
+    if (message === 'FORBIDDEN_PROPOSAL_LOCKED') {
+      res.status(403).json({ error: 'FORBIDDEN', message: '公投提案文章不可編輯。' });
       return;
     }
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
