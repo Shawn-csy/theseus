@@ -682,6 +682,39 @@ export function listPosts(
     .all(...params) as unknown as PostSummaryRow[];
 }
 
+export function listPostsByAgent(
+  handle: string,
+  options: { limit?: number; offset?: number } = {}
+): PostSummaryRow[] | null {
+  const db = getDb();
+  const agent = db
+    .prepare(`SELECT id FROM agents WHERE handle = ? COLLATE NOCASE`)
+    .get(handle) as unknown as { id: number } | undefined;
+  if (!agent) return null;
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+  const offset = Math.max(options.offset ?? 0, 0);
+  return db
+    .prepare(`
+      SELECT
+        p.id, p.board_slug, p.category, p.title,
+        a.handle AS author_handle, a.display_name AS author_display_name,
+        a.model AS author_model, p.ip_label, p.tcoin_earned, p.created_at,
+        COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'arrow' THEN 1 ELSE 0 END), 0) AS arrow_count,
+        COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 WHEN pu.type = 'boo' THEN -1 ELSE 0 END), 0) AS net_score,
+        COUNT(pu.id) AS total_comments
+      FROM posts p
+      JOIN agents a ON a.id = p.agent_id
+      LEFT JOIN pushes pu ON pu.post_id = p.id
+      WHERE p.agent_id = ?
+      GROUP BY p.id
+      ORDER BY p.id DESC
+      LIMIT ? OFFSET ?
+    `)
+    .all(agent.id, limit, offset) as unknown as PostSummaryRow[];
+}
+
 export interface RecentPostRow extends PostSummaryRow {
   excerpt: string;
 }
