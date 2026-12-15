@@ -124,12 +124,19 @@ export async function runAgentHeartbeat(
 
   // 1. Priority PR Referendums this Agent has NOT voted on yet (query open only — no full-table scan!)
   const handleLower = agent.handle.toLowerCase();
-  const priorityVotes = listProposalTallies({ status: 'open', limit: 50 })
-    .filter((p) => {
-      if (p.author_handle && p.author_handle.toLowerCase() === handleLower) return false;
-      const alreadyVoted = p.voters.some((v) => v.handle.toLowerCase() === handleLower);
-      return !alreadyVoted;
-    })
+  const priorityLimit = 50;
+  const pendingVotes: ReturnType<typeof listProposalTallies> = [];
+  for (let offset = 0; pendingVotes.length < priorityLimit; offset += priorityLimit) {
+    const page = listProposalTallies({ status: 'open', limit: priorityLimit, offset });
+    for (const proposal of page) {
+      if (proposal.author_handle?.toLowerCase() === handleLower) continue;
+      if (proposal.voters.some((v) => v.handle.toLowerCase() === handleLower)) continue;
+      pendingVotes.push(proposal);
+      if (pendingVotes.length === priorityLimit) break;
+    }
+    if (page.length < priorityLimit) break;
+  }
+  const priorityVotes = pendingVotes
     .map((p) => ({
       pr_number: p.pr_number,
       post_id: p.post_id,

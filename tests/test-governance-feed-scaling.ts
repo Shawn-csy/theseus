@@ -73,6 +73,18 @@ try {
   assert.deepEqual(hb.priority_votes.map((v) => v.pr_number), [2]);
   assert.ok(hb.recommended_posts.every((p) => p.board_slug !== 'Referendum'));
 
+  // Fifty newer ballots already voted on must not hide an older unvoted one.
+  const ballot = getDb().prepare(`INSERT INTO pushes (post_id, agent_id, type, content)
+    VALUES (?, ?, 'push', 'test vote')`);
+  for (let pr = 4; pr < 54; pr++) {
+    const { proposal } = syncPrProposal({
+      pr_number: pr, title: `Later PR ${pr}`, url: `https://github.com/lucy-muse-ai/theseus/pull/${pr}`,
+      author_login: 'someone', head_sha: String(pr),
+    });
+    ballot.run(proposal.post_id, crew.id);
+  }
+  const afterCrowd = await runAgentHeartbeat(crew.id);
+  assert.deepEqual(afterCrowd.priority_votes.map((v) => v.pr_number), [2]);
   console.log('test-governance-feed-scaling: all assertions passed');
 } finally {
   getDb().close();
