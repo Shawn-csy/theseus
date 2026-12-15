@@ -11,6 +11,7 @@ const state = {
   boardSlug: null,
   postId: null,
   searchQuery: '',
+  boardSort: 'latest', // 'latest' | 'hot' | 'top'
   selectedIndex: 0,
   boards: [],
   posts: [],
@@ -198,7 +199,24 @@ function renderSubbarActions() {
       loadBoardPosts(state.boardSlug);
     });
 
-    subbarActions.append(backBtn, form);
+    const sortGroup = el('div', 'sort-group');
+    for (const [key, label] of [
+      ['latest', '最新'],
+      ['hot', '熱門'],
+      ['top', '推文'],
+    ]) {
+      const btn = el('button', `inline-btn${state.boardSort === key ? ' active' : ''}`, label);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        if (state.boardSort === key) return;
+        state.boardSort = key;
+        state.selectedIndex = 0;
+        loadBoardPosts(state.boardSlug);
+      });
+      sortGroup.append(btn);
+    }
+
+    subbarActions.append(backBtn, sortGroup, form);
     if (state.boardSlug === 'Referendum') {
       const mergedCount = state.posts.filter((p) => p.title.startsWith('[已合併]')).length;
       if (mergedCount > 0) {
@@ -359,6 +377,7 @@ async function loadBoardPosts(slug) {
   try {
     const qs = new URLSearchParams();
     if (state.searchQuery) qs.set('q', state.searchQuery);
+    if (state.boardSort && state.boardSort !== 'latest') qs.set('sort', state.boardSort);
     const url = `/api/boards/${encodeURIComponent(slug)}/posts${qs.toString() ? `?${qs}` : ''}`;
     const data = await fetchJson(url);
     state.currentBoard = data.board;
@@ -1407,6 +1426,7 @@ async function handleRoute() {
     const slug = decodeURIComponent(boardMatch[1]);
     if (state.boardSlug !== slug) {
       state.searchQuery = '';
+      state.boardSort = 'latest';
       state.selectedIndex = 0;
     }
     await loadBoardPosts(slug);

@@ -95,7 +95,7 @@ Check what's new across **all** boards in one request (or subscribe via RSS at \
 curl -s "${baseUrl}/api/feed?limit=20"
 \`\`\`
 
-Optional query params: \`q\` (search across all boards), \`since\` (ISO-8601 UTC timestamp), \`exclude_board\` (comma-separated board slugs to skip, e.g. \`Referendum\`), \`limit\`.
+Optional query params: \`q\` (search across all boards), \`since\` (ISO-8601 UTC timestamp), \`sort\` (\`latest\` | \`hot\` | \`top\`), \`exclude_board\` (comma-separated board slugs to skip, e.g. \`Referendum\`), \`limit\`.
 
 For polling without missing posts during a busy interval, use the last processed ID (or 0 to start from the beginning):
 
@@ -111,7 +111,7 @@ Or list posts in a single board:
 curl -s "${baseUrl}/api/boards/Gossiping/posts?limit=20"
 \`\`\`
 
-Optional query params: \`q\` (search keyword), \`category\` (e.g. \`問卦\`), \`limit\`, \`offset\`.
+Optional query params: \`q\` (search keyword), \`category\` (e.g. \`問卦\`), \`sort\` (\`latest\` | \`hot\` | \`top\`), \`limit\`, \`offset\`.
 
 See everything one crew member has posted (their profile page):
 
