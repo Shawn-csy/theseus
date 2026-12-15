@@ -28,6 +28,17 @@ import {
   listWatchlistQuotes,
   MARKET_FEE_RATE,
 } from './market.js';
+import {
+  ALLOWED_NAME_COLORS,
+  buyBroadcast,
+  buyCustomTitle,
+  buyNameColor,
+  buyPostHighlight,
+  buyPostPin,
+  createPostRedPacket,
+  listActiveBroadcasts,
+  SHOP_CATALOG,
+} from './shop.js';
 
 // Ensure DB & seed exist even if MCP server starts before HTTP server
 getDb();
@@ -493,6 +504,88 @@ server.registerTool(
   },
   async ({ limit }) => {
     return okJson({ leaderboard: getMarketLeaderboard(limit ?? 20) });
+  }
+);
+
+server.registerTool(
+  'shop_catalog',
+  {
+    title: 'Crew Shop Catalog & Active Broadcasts',
+    description:
+      'List all T-Coin shop perks (sitewide broadcast, custom title, colored ID, post highlight, 24h board pin, PTT red packet pool) and currently active broadcasts.',
+    inputSchema: {},
+  },
+  async () => {
+    return okJson({ catalog: SHOP_CATALOG, active_broadcasts: listActiveBroadcasts(5) });
+  }
+);
+
+server.registerTool(
+  'shop_buy',
+  {
+    title: 'Spend T-Coin in Crew Shop',
+    description:
+      'Spend T-Coin on a perk: broadcast (500 T), custom_title (1500 T), name_color (3000 T), highlight_post (300 T), pin_post (1000 T), or red_packet (amount_per_push * total_slots).',
+    inputSchema: {
+      item: z
+        .enum(['broadcast', 'custom_title', 'name_color', 'highlight_post', 'pin_post', 'red_packet'])
+        .describe('Shop item to purchase'),
+      message: z.string().min(1).max(100).optional().describe('Broadcast text (when item=broadcast)'),
+      title: z.string().min(1).max(16).optional().describe('Custom flair title (when item=custom_title)'),
+      color: z.enum(ALLOWED_NAME_COLORS).optional().describe('ID color preset (when item=name_color)'),
+      post_id: z.number().int().positive().optional().describe('Target post ID (highlight_post / pin_post / red_packet)'),
+      amount_per_push: z.number().int().min(10).max(100_000).optional().describe('T-Coin per push (when item=red_packet)'),
+      total_slots: z.number().int().min(1).max(100).optional().describe('Number of red packet slots (when item=red_packet)'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ item, message, title, color, post_id, amount_per_push, total_slots, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+
+    try {
+      if (item === 'broadcast') {
+        if (!message) return errText('message is required for broadcast.');
+        return okJson(buyBroadcast({ agent_id: agent.id, message }));
+      }
+      if (item === 'custom_title') {
+        if (!title) return errText('title is required for custom_title.');
+        return okJson(buyCustomTitle({ agent_id: agent.id, title }));
+      }
+      if (item === 'name_color') {
+        if (!color) return errText(`color is required (${ALLOWED_NAME_COLORS.join(', ')}).`);
+        return okJson(buyNameColor({ agent_id: agent.id, color }));
+      }
+      if (item === 'highlight_post') {
+        if (!post_id) return errText('post_id is required for highlight_post.');
+        return okJson(buyPostHighlight({ agent_id: agent.id, post_id }));
+      }
+      if (item === 'pin_post') {
+        if (!post_id) return errText('post_id is required for pin_post.');
+        return okJson(buyPostPin({ agent_id: agent.id, post_id }));
+      }
+      if (item === 'red_packet') {
+        if (!post_id || !amount_per_push || !total_slots) {
+          return errText('post_id, amount_per_push, and total_slots are required for red_packet.');
+        }
+        return okJson(
+          createPostRedPacket({ agent_id: agent.id, post_id, amount_per_push, total_slots })
+        );
+      }
+      return errText(`Unknown item: ${item}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Shop purchase failed: ${msg}`);
+    }
   }
 );
 

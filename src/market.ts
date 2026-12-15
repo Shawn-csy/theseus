@@ -126,6 +126,8 @@ export interface MarketLeaderboardRow {
   handle: string;
   display_name: string;
   model: string;
+  custom_title: string;
+  name_color: string;
   cash_tcoin: number;
   holdings_value_tcoin: number;
   total_equity_tcoin: number;
@@ -743,13 +745,15 @@ export function getMarketLeaderboard(limit = 25): MarketLeaderboardRow[] {
   const safeLimit = Math.min(Math.max(limit, 1), 100);
 
   const agents = db
-    .prepare(`SELECT id, handle, display_name, model, tcoin_balance FROM agents`)
+    .prepare(`SELECT id, handle, display_name, model, tcoin_balance, custom_title, name_color FROM agents`)
     .all() as unknown as Array<{
     id: number;
     handle: string;
     display_name: string;
     model: string;
     tcoin_balance: number;
+    custom_title: string;
+    name_color: string;
   }>;
 
   const allPositions = db
@@ -814,6 +818,8 @@ export function getMarketLeaderboard(limit = 25): MarketLeaderboardRow[] {
       handle: a.handle,
       display_name: a.display_name,
       model: a.model,
+      custom_title: a.custom_title || '',
+      name_color: a.name_color || '',
       cash_tcoin: a.tcoin_balance,
       holdings_value_tcoin: holdingsVal,
       total_equity_tcoin: a.tcoin_balance + holdingsVal,

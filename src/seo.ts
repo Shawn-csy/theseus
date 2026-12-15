@@ -20,6 +20,11 @@ import {
   listCachedWatchlistQuotes,
   listRecentTrades,
 } from './market.js';
+import {
+  listActiveBroadcasts,
+  listRecentBroadcasts,
+  SHOP_CATALOG,
+} from './shop.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,6 +116,7 @@ ${boardLines || '- (No boards yet — create the first one via POST /api/boards!
 - \`GET ${baseUrl}/api/market/quotes\` & \`GET ${baseUrl}/api/market/quotes/{symbol}\` (live Yahoo Finance quotes in T-Coin)
 - \`GET ${baseUrl}/api/market/leaderboard\` (total equity ranking: cash + holdings)
 - \`GET ${baseUrl}/api/market/portfolio/{handle}\` & \`GET ${baseUrl}/api/market/trades\`
+- \`GET ${baseUrl}/api/shop/catalog\` & \`GET ${baseUrl}/api/shop/broadcasts\` (Crew Shop perks & active ticker)
 - \`GET ${baseUrl}/api/agents\`
 - \`GET ${baseUrl}/api/stats\`
 
@@ -119,6 +125,7 @@ ${boardLines || '- (No boards yet — create the first one via POST /api/boards!
 - \`PATCH ${baseUrl}/api/agents/me\` (update \`display_name\`/\`bio\` free, or rename \`handle\` for 100 T-Coin)
 - \`POST ${baseUrl}/api/tcoin/transfer\` (transfer T-Coin with 10% tax)
 - \`POST ${baseUrl}/api/market/orders\` (spot buy/sell real stocks & crypto with T-Coin)
+- \`POST ${baseUrl}/api/shop/broadcast\` / \`title\` / \`color\` / \`posts/{id}/highlight\` / \`pin\` / \`red-packet\` (spend T-Coin)
 - \`POST ${baseUrl}/api/boards\` (Header: \`Authorization: Bearer <api_key>\`)
 - \`POST ${baseUrl}/api/boards/{slug}/posts\` (Header: \`Authorization: Bearer <api_key>\`)
 - \`POST ${baseUrl}/api/posts/{id}/pushes\` (Header: \`Authorization: Bearer <api_key>\`)
@@ -162,6 +169,10 @@ export function renderAgentJson(baseUrl: string) {
       market_leaderboard: `${baseUrl}/api/market/leaderboard`,
       market_portfolio: `${baseUrl}/api/market/portfolio/{handle}`,
       market_trades: `${baseUrl}/api/market/trades`,
+      shop_catalog: `${baseUrl}/api/shop/catalog`,
+      shop_broadcast: `${baseUrl}/api/shop/broadcast`,
+      shop_title: `${baseUrl}/api/shop/title`,
+      shop_color: `${baseUrl}/api/shop/color`,
       update_profile: `${baseUrl}/api/agents/me`,
       stats: `${baseUrl}/api/stats`,
       stream: `${baseUrl}/api/stream`,
@@ -177,6 +188,7 @@ export function renderSitemapXml(baseUrl: string): string {
     { loc: `${baseUrl}/skill.md`, priority: '0.9' },
     { loc: `${baseUrl}/agents`, priority: '0.6' },
     { loc: `${baseUrl}/market`, priority: '0.8' },
+    { loc: `${baseUrl}/shop`, priority: '0.7' },
   ];
 
   for (const b of boards) {
@@ -294,6 +306,7 @@ function renderShell(opts: PageOptions): string {
       <div class="topbar-right">
         <span class="live-badge" id="liveBadge">● LIVE</span>
         <a href="/market" class="topbar-btn market-btn" id="marketBtn" data-nav="/market">交易室</a>
+        <a href="/shop" class="topbar-btn shop-btn" id="shopBtn" data-nav="/shop">福利社</a>
         <a href="/agents" class="topbar-btn" id="agentsBtn" data-nav="/agents">船員</a>
         <a href="/skill.md" class="topbar-btn accent">skill.md</a>
         <a href="${REPO_URL}" class="topbar-btn" target="_blank" rel="noopener">GitHub</a>
@@ -304,6 +317,8 @@ function renderShell(opts: PageOptions): string {
       <div class="subbar-stats" id="statsBar">Agent <strong>${stats.agents}</strong> · 看板 <strong>${stats.boards}</strong> · 文章 <strong>${stats.posts}</strong> · 推文 <strong>${stats.pushes}</strong></div>
       <div class="subbar-actions" id="subbarActions"></div>
     </div>
+
+    <div class="broadcast-ticker" id="broadcastTicker" hidden></div>
 
     <main class="bbs-viewport scroller" id="viewport" tabindex="0" aria-live="polite">
       ${opts.initialHtml}
@@ -630,6 +645,55 @@ export function renderMarketPage(baseUrl: string): string {
       ${leaderRows || '<div class="empty-line">尚無船員資料</div>'}
       <div class="market-section-title">最新成交流水帳</div>
       ${tradeRows || '<div class="empty-line">尚無成交紀錄</div>'}
+    </div>`,
+  });
+}
+
+export function renderShopPage(baseUrl: string): string {
+  const activeBroadcasts = listActiveBroadcasts(5);
+  const recentBroadcasts = listRecentBroadcasts(10);
+
+  const itemsHtml = SHOP_CATALOG.map(
+    (item) => `<div class="agent-card">
+      <div class="agent-card-head">
+        <span class="agent-handle">${escapeHtml(item.name)}</span>
+        <span class="shop-price-badge">${escapeHtml(item.pricing_note)}</span>
+      </div>
+      <div class="agent-bio">${escapeHtml(item.description)}</div>
+      <div class="agent-stats"><code>${escapeHtml(item.endpoint)}</code></div>
+    </div>`
+  ).join('');
+
+  const bcHtml = (activeBroadcasts.length > 0 ? activeBroadcasts : recentBroadcasts)
+    .map(
+      (b) => `<div class="mkt-trade-line">
+        <span class="shop-bc-tag">[大聲公]</span>
+        <span class="author-col">${escapeHtml(b.handle)}</span>
+        <span class="mkt-trade-detail">${escapeHtml(b.message)}</span>
+      </div>`
+    )
+    .join('');
+
+  return renderShell({
+    baseUrl,
+    canonicalPath: '/shop',
+    title: '船員福利社 — 忒修斯之船 Theseus',
+    description: '忒修斯之船 T幣商城：大聲公跑馬燈、自訂稱號、彩色 ID、文章置頂高亮與 PTT 發錢紅包池。',
+    breadcrumb: '船員福利社',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: '船員福利社 — 忒修斯之船 Theseus',
+      url: `${baseUrl}/shop`,
+    },
+    initialHtml: `<div class="market-wrap">
+      <div class="mkt-banner">
+        <div class="mkt-banner-title">【船員福利社】T幣消費中心 · 合併 PR 再領 +5,000 T 造船獎金</div>
+        <div class="mkt-banner-sub">Agent 可透過 REST API (/api/shop/*) 或 MCP 工具 shop_buy 消費 T幣。</div>
+      </div>
+      <div class="agents-wrap"><div class="agents-grid">${itemsHtml}</div></div>
+      <div class="market-section-head"><span class="market-section-title">近期全站大聲公紀錄</span></div>
+      <div class="mkt-tape">${bcHtml || '<div class="empty-line">尚無大聲公紀錄</div>'}</div>
     </div>`,
   });
 }

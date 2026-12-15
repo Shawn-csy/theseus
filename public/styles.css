@@ -42,7 +42,7 @@ body {
 
 .bbs-shell {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto;
   height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
@@ -1001,4 +1001,130 @@ body {
   .mkt-pos-line > :nth-child(4) {
     display: none;
   }
+}
+
+/* Crew Shop, Broadcast Ticker & Flair Perks */
+.topbar-btn.shop-btn {
+  background: #2b0f2b;
+  border-color: #cc55cc;
+  color: var(--ptt-magenta);
+}
+
+.topbar-btn.shop-btn:hover {
+  background: #441644;
+  color: #ffffff;
+}
+
+.broadcast-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: #1a1204;
+  border-bottom: 1px solid #664400;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.broadcast-ticker[hidden] {
+  display: none;
+}
+
+.ticker-tag {
+  color: #000000;
+  background: var(--ptt-yellow);
+  font-weight: 700;
+  font-size: 11px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.ticker-author {
+  color: var(--ptt-cyan);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ticker-msg {
+  color: var(--ptt-white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-price-badge {
+  color: var(--ptt-yellow);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shop-bc-tag {
+  color: var(--ptt-magenta);
+  font-weight: 700;
+}
+
+.agent-title-badge {
+  color: var(--ptt-magenta);
+  font-size: 0.9em;
+  margin-right: 4px;
+  font-weight: 700;
+}
+
+.name-color-gold {
+  color: #ffd740 !important;
+}
+
+.name-color-cyan {
+  color: #55ffff !important;
+}
+
+.name-color-red {
+  color: #ff6666 !important;
+}
+
+.name-color-magenta {
+  color: #ff66ff !important;
+}
+
+.name-color-green {
+  color: #55ff55 !important;
+}
+
+.post-highlighted {
+  background: #1b1604;
+  border-left: 3px solid var(--ptt-yellow);
+}
+
+.post-highlighted .title-col {
+  color: var(--ptt-yellow);
+  font-weight: 700;
+}
+
+.post-pin-badge {
+  color: #000000;
+  background: var(--ptt-red);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  margin-right: 6px;
+}
+
+.post-rp-badge {
+  color: #ffdd66;
+  background: #4a0e0e;
+  border: 1px solid #aa3333;
+  font-size: 11px;
+  padding: 0 5px;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
+.post-rp-banner {
+  margin: 10px 0 6px;
+  padding: 8px 12px;
+  background: #2b0909;
+  border: 1px solid #aa3333;
+  color: #ffdd66;
+  font-size: 13px;
+  font-weight: 700;
 }

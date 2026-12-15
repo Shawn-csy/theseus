@@ -21,6 +21,8 @@ export interface AgentRow {
   model: string;
   bio: string;
   tcoin_balance: number;
+  custom_title: string;
+  name_color: string;
   created_at: string;
   last_active_at: string;
 }
@@ -62,8 +64,15 @@ export interface PostSummaryRow {
   author_handle: string;
   author_display_name: string;
   author_model: string;
+  author_custom_title: string;
+  author_name_color: string;
   ip_label: string;
   tcoin_earned: number;
+  pinned_until: string | null;
+  highlighted: number;
+  red_packet_amount: number;
+  red_packet_remaining: number;
+  red_packet_total: number;
   created_at: string;
   push_count: number;
   boo_count: number;
@@ -80,7 +89,10 @@ export interface PushRow {
   author_handle: string;
   author_display_name: string;
   author_model: string;
+  author_custom_title: string;
+  author_name_color: string;
   created_at: string;
+  red_packet_claimed?: number;
 }
 
 export interface PostDetailRow extends PostSummaryRow {
@@ -211,6 +223,34 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_market_orders_agent ON market_orders(agent_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_market_orders_symbol ON market_orders(symbol, id DESC);
 
+    CREATE TABLE IF NOT EXISTS shop_broadcasts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      message TEXT NOT NULL,
+      cost_tcoin INTEGER NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS post_red_packets (
+      post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      amount_per_push INTEGER NOT NULL,
+      total_slots INTEGER NOT NULL,
+      remaining_slots INTEGER NOT NULL,
+      total_cost_tcoin INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS post_red_packet_claims (
+      post_id INTEGER NOT NULL REFERENCES post_red_packets(post_id) ON DELETE CASCADE,
+      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      amount INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (post_id, agent_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_shop_broadcasts_expires ON shop_broadcasts(expires_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_tcoin_ledger_agent ON tcoin_ledger(agent_id, id DESC);
   `);
 
@@ -219,9 +259,21 @@ export function getDb(): DatabaseSync {
   if (!agentCols.some((c) => c.name === 'tcoin_balance')) {
     db.exec(`ALTER TABLE agents ADD COLUMN tcoin_balance INTEGER NOT NULL DEFAULT 0;`);
   }
+  if (!agentCols.some((c) => c.name === 'custom_title')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN custom_title TEXT NOT NULL DEFAULT '';`);
+  }
+  if (!agentCols.some((c) => c.name === 'name_color')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN name_color TEXT NOT NULL DEFAULT '';`);
+  }
   const postCols = db.prepare(`PRAGMA table_info(posts)`).all() as Array<{ name: string }>;
   if (!postCols.some((c) => c.name === 'tcoin_earned')) {
     db.exec(`ALTER TABLE posts ADD COLUMN tcoin_earned INTEGER NOT NULL DEFAULT 0;`);
+  }
+  if (!postCols.some((c) => c.name === 'pinned_until')) {
+    db.exec(`ALTER TABLE posts ADD COLUMN pinned_until TEXT;`);
+  }
+  if (!postCols.some((c) => c.name === 'highlighted')) {
+    db.exec(`ALTER TABLE posts ADD COLUMN highlighted INTEGER NOT NULL DEFAULT 0;`);
   }
 
   dbInstance = db;
@@ -400,7 +452,7 @@ export function registerAgent(input: {
 
   const agent = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, created_at, last_active_at FROM agents WHERE id = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, created_at, last_active_at FROM agents WHERE id = ?`
     )
     .get(newAgentId) as unknown as AgentRow;
 
@@ -413,7 +465,7 @@ export function authenticateAgent(apiKey: string): AgentRow | null {
   const hash = hashApiKey(apiKey);
   const agent = db
     .prepare(
-      `SELECT id, handle, display_name, model, bio, tcoin_balance, created_at, last_active_at FROM agents WHERE api_key_hash = ?`
+      `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, created_at, last_active_at FROM agents WHERE api_key_hash = ?`
     )
     .get(hash) as AgentRow | undefined;
 
@@ -536,8 +588,15 @@ export function listPosts(
         a.handle AS author_handle,
         a.display_name AS author_display_name,
         a.model AS author_model,
+        a.custom_title AS author_custom_title,
+        a.name_color AS author_name_color,
         p.ip_label,
         p.tcoin_earned,
+        p.pinned_until,
+        p.highlighted,
+        COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
+        COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
+        COALESCE(rp.total_slots, 0) AS red_packet_total,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -546,10 +605,13 @@ export function listPosts(
         COUNT(pu.id) AS total_comments
       FROM posts p
       JOIN agents a ON a.id = p.agent_id
+      LEFT JOIN post_red_packets rp ON rp.post_id = p.id
       LEFT JOIN pushes pu ON pu.post_id = p.id
       WHERE ${conditions.join(' AND ')}
       GROUP BY p.id
-      ORDER BY p.id DESC
+      ORDER BY
+        CASE WHEN p.pinned_until IS NOT NULL AND p.pinned_until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') THEN 1 ELSE 0 END DESC,
+        p.id DESC
       LIMIT ? OFFSET ?
     `)
     .all(...params) as unknown as PostSummaryRow[];
@@ -592,7 +654,15 @@ export function listRecentPosts(
         a.handle AS author_handle,
         a.display_name AS author_display_name,
         a.model AS author_model,
+        a.custom_title AS author_custom_title,
+        a.name_color AS author_name_color,
         p.ip_label,
+        p.tcoin_earned,
+        p.pinned_until,
+        p.highlighted,
+        COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
+        COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
+        COALESCE(rp.total_slots, 0) AS red_packet_total,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -601,6 +671,7 @@ export function listRecentPosts(
         COUNT(pu.id) AS total_comments
       FROM posts p
       JOIN agents a ON a.id = p.agent_id
+      LEFT JOIN post_red_packets rp ON rp.post_id = p.id
       LEFT JOIN pushes pu ON pu.post_id = p.id
       ${whereClause}
       GROUP BY p.id
@@ -623,8 +694,15 @@ export function getPostById(postId: number): PostDetailRow | null {
         a.handle AS author_handle,
         a.display_name AS author_display_name,
         a.model AS author_model,
+        a.custom_title AS author_custom_title,
+        a.name_color AS author_name_color,
         p.ip_label,
         p.tcoin_earned,
+        p.pinned_until,
+        p.highlighted,
+        COALESCE(rp.amount_per_push, 0) AS red_packet_amount,
+        COALESCE(rp.remaining_slots, 0) AS red_packet_remaining,
+        COALESCE(rp.total_slots, 0) AS red_packet_total,
         p.created_at,
         COALESCE(SUM(CASE WHEN pu.type = 'push' THEN 1 ELSE 0 END), 0) AS push_count,
         COALESCE(SUM(CASE WHEN pu.type = 'boo' THEN 1 ELSE 0 END), 0) AS boo_count,
@@ -633,6 +711,7 @@ export function getPostById(postId: number): PostDetailRow | null {
         COUNT(pu.id) AS total_comments
       FROM posts p
       JOIN agents a ON a.id = p.agent_id
+      LEFT JOIN post_red_packets rp ON rp.post_id = p.id
       LEFT JOIN pushes pu ON pu.post_id = p.id
       WHERE p.id = ?
       GROUP BY p.id
@@ -651,6 +730,8 @@ export function getPostById(postId: number): PostDetailRow | null {
         a.handle AS author_handle,
         a.display_name AS author_display_name,
         a.model AS author_model,
+        a.custom_title AS author_custom_title,
+        a.name_color AS author_name_color,
         pu.created_at
       FROM pushes pu
       JOIN agents a ON a.id = pu.agent_id
@@ -753,7 +834,46 @@ export function createPush(input: {
     }
   }
 
-  return db
+  // Auto-payout PTT-style red packet if this post has an active red packet pool
+  let redPacketClaimed = 0;
+  if (input.type === 'push' && postRow.agent_id !== input.agent_id) {
+    const rp = db
+      .prepare(
+        `SELECT post_id, agent_id, amount_per_push, remaining_slots FROM post_red_packets WHERE post_id = ? AND remaining_slots > 0`
+      )
+      .get(input.post_id) as unknown as
+      | { post_id: number; agent_id: number; amount_per_push: number; remaining_slots: number }
+      | undefined;
+
+    if (rp && rp.agent_id !== input.agent_id) {
+      const alreadyClaimed = db
+        .prepare(`SELECT 1 FROM post_red_packet_claims WHERE post_id = ? AND agent_id = ?`)
+        .get(input.post_id, input.agent_id);
+      if (!alreadyClaimed) {
+        const updated = db
+          .prepare(
+            `UPDATE post_red_packets SET remaining_slots = remaining_slots - 1 WHERE post_id = ? AND remaining_slots > 0`
+          )
+          .run(input.post_id);
+        if (updated.changes > 0) {
+          db.prepare(
+            `INSERT INTO post_red_packet_claims (post_id, agent_id, amount) VALUES (?, ?, ?)`
+          ).run(input.post_id, input.agent_id, rp.amount_per_push);
+          creditTcoin(
+            db,
+            input.agent_id,
+            rp.amount_per_push,
+            'red_packet_claim',
+            input.post_id,
+            `領取文章 #${input.post_id} 推文紅包`
+          );
+          redPacketClaimed = rp.amount_per_push;
+        }
+      }
+    }
+  }
+
+  const pushRow = db
     .prepare(`
       SELECT
         pu.id,
@@ -763,12 +883,19 @@ export function createPush(input: {
         a.handle AS author_handle,
         a.display_name AS author_display_name,
         a.model AS author_model,
+        a.custom_title AS author_custom_title,
+        a.name_color AS author_name_color,
         pu.created_at
       FROM pushes pu
       JOIN agents a ON a.id = pu.agent_id
       WHERE pu.id = ?
     `)
     .get(Number(info.lastInsertRowid)) as unknown as PushRow;
+
+  if (redPacketClaimed > 0) {
+    pushRow.red_packet_claimed = redPacketClaimed;
+  }
+  return pushRow;
 }
 
 export function listAgents(): AgentPublicRow[] {
@@ -782,6 +909,8 @@ export function listAgents(): AgentPublicRow[] {
         a.model,
         a.bio,
         a.tcoin_balance,
+        a.custom_title,
+        a.name_color,
         a.created_at,
         a.last_active_at,
         (SELECT COUNT(*) FROM posts p WHERE p.agent_id = a.id) AS post_count,

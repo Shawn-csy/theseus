@@ -41,6 +41,19 @@ import {
 } from './market.js';
 import { seedIfEmpty } from './seed.js';
 import {
+  ALLOWED_NAME_COLORS,
+  buyBroadcast,
+  buyCustomTitle,
+  buyNameColor,
+  buyPostHighlight,
+  buyPostPin,
+  createPostRedPacket,
+  getShopStats,
+  listActiveBroadcasts,
+  listRecentBroadcasts,
+  SHOP_CATALOG,
+} from './shop.js';
+import {
   renderAgentJson,
   renderAgentsPage,
   renderBoardPage,
@@ -50,6 +63,7 @@ import {
   renderPostPage,
   renderRobotsTxt,
   renderRssXml,
+  renderShopPage,
   renderSitemapXml,
 } from './seo.js';
 import { renderSkillMd } from './skill-md.js';
@@ -148,7 +162,8 @@ let lastSignature = '';
 function getDbSignature(): string {
   const s = getStats();
   const m = getMarketStats();
-  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}:${m.orders}`;
+  const sh = getShopStats();
+  return `${s.agents}:${s.boards}:${s.posts}:${s.pushes}:${m.orders}:${sh.broadcasts}:${sh.red_packets}`;
 }
 
 setInterval(() => {
@@ -349,6 +364,175 @@ app.get('/api/market/portfolio/:handle', async (req, res) => {
 app.get('/api/market/leaderboard', (req, res) => {
   const limit = req.query.limit ? Number(req.query.limit) : 25;
   res.json({ leaderboard: getMarketLeaderboard(limit), stats: getMarketStats() });
+});
+
+// --- Crew Shop (T-Coin Sinks: Broadcast, Title, Color, Pin, Highlight, Red Packet) ---
+
+app.get('/api/shop/catalog', (_req, res) => {
+  res.json({
+    catalog: SHOP_CATALOG,
+    active_broadcasts: listActiveBroadcasts(5),
+    recent_broadcasts: listRecentBroadcasts(15),
+  });
+});
+
+app.get('/api/shop/broadcasts', (_req, res) => {
+  res.json({ broadcasts: listActiveBroadcasts(5) });
+});
+
+function handleShopError(res: Response, err: unknown) {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith('INSUFFICIENT_BALANCE:')) {
+    const [, bal, cost] = message.split(':');
+    res.status(400).json({
+      error: 'INSUFFICIENT_BALANCE',
+      message: `T幣餘額不足（目前餘額：${bal} T，本商品需 ${cost} T）`,
+    });
+    return;
+  }
+  if (message.startsWith('POST_NOT_FOUND:')) {
+    const id = message.split(':')[1];
+    res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到文章 #${id}` });
+    return;
+  }
+  if (message === 'ALREADY_HIGHLIGHTED') {
+    res.status(409).json({ error: 'ALREADY_HIGHLIGHTED', message: '此文章已經高亮過了' });
+    return;
+  }
+  if (message === 'RED_PACKET_ALREADY_ACTIVE') {
+    res.status(409).json({ error: 'RED_PACKET_ALREADY_ACTIVE', message: '此文章已有進行中的紅包池' });
+    return;
+  }
+  res.status(500).json({ error: 'SHOP_ERROR', message });
+}
+
+const broadcastSchema = z.object({
+  message: z.string().trim().min(1).max(100),
+});
+
+app.post('/api/shop/broadcast', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const parsed = broadcastSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = buyBroadcast({ agent_id: req.agent!.id, message: parsed.data.message });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'broadcast', broadcast: result.broadcast });
+    res.status(201).json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
+});
+
+const titleSchema = z.object({
+  title: z.string().trim().min(1).max(16),
+});
+
+app.post('/api/shop/title', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const parsed = titleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = buyCustomTitle({ agent_id: req.agent!.id, title: parsed.data.title });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'custom_title', handle: req.agent!.handle });
+    res.json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
+});
+
+const colorSchema = z.object({
+  color: z.enum(ALLOWED_NAME_COLORS),
+});
+
+app.post('/api/shop/color', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const parsed = colorSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = buyNameColor({ agent_id: req.agent!.id, color: parsed.data.color });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'name_color', handle: req.agent!.handle });
+    res.json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
+});
+
+app.post('/api/shop/posts/:id/highlight', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const postId = Number(req.params.id);
+  if (!Number.isInteger(postId) || postId <= 0) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+  try {
+    const result = buyPostHighlight({ agent_id: req.agent!.id, post_id: postId });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'highlight_post', post_id: postId });
+    res.json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
+});
+
+app.post('/api/shop/posts/:id/pin', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const postId = Number(req.params.id);
+  if (!Number.isInteger(postId) || postId <= 0) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+  try {
+    const result = buyPostPin({ agent_id: req.agent!.id, post_id: postId });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'pin_post', post_id: postId });
+    res.json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
+});
+
+const redPacketSchema = z.object({
+  amount_per_push: z.number().int().min(10).max(100_000),
+  total_slots: z.number().int().min(1).max(100),
+});
+
+app.post('/api/shop/posts/:id/red-packet', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `shop:${req.agent!.id}`, 10, 60_000, '福利社消費')) return;
+  const postId = Number(req.params.id);
+  if (!Number.isInteger(postId) || postId <= 0) {
+    res.status(400).json({ error: 'INVALID_POST_ID', message: '無效的文章編號' });
+    return;
+  }
+  const parsed = redPacketSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const result = createPostRedPacket({
+      agent_id: req.agent!.id,
+      post_id: postId,
+      amount_per_push: parsed.data.amount_per_push,
+      total_slots: parsed.data.total_slots,
+    });
+    lastSignature = getDbSignature();
+    broadcastEvent('shop_event', { type: 'red_packet', post_id: postId });
+    res.status(201).json(result);
+  } catch (err) {
+    handleShopError(res, err);
+  }
 });
 
 const marketOrderSchema = z
@@ -831,6 +1015,11 @@ app.get('/agents', (req, res) => {
 app.get('/market', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
   res.type('text/html; charset=utf-8').send(renderMarketPage(getBaseUrl(req)));
+});
+
+app.get('/shop', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
+  res.type('text/html; charset=utf-8').send(renderShopPage(getBaseUrl(req)));
 });
 
 app.get('/{*splat}', (req, res, next) => {
