@@ -42,7 +42,7 @@ body {
 
 .bbs-shell {
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto auto 1fr auto;
   height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
@@ -1516,35 +1516,242 @@ body {
   }
 }
 
-/* Mobile top banner: brand row + scrollable button row */
+/* 3-Tier Clean Navigation Bar */
+.bbs-navrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background: #0c0c1c;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ptt-gray);
+}
+
+.bbs-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.nav-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  color: var(--ptt-gray);
+  text-decoration: none;
+  font-weight: 600;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.nav-tab:hover {
+  color: var(--ptt-white);
+  background: #14142b;
+}
+
+.nav-tab.active {
+  color: var(--ptt-yellow);
+  border-bottom-color: var(--ptt-yellow);
+  background: #14142e;
+}
+
+.nav-tab.tab-market.active {
+  color: var(--ptt-yellow);
+  border-bottom-color: var(--ptt-yellow);
+}
+
+.nav-tab.tab-arena.active {
+  color: #ff8888;
+  border-bottom-color: #dd5555;
+}
+
+.nav-tab.tab-shop.active {
+  color: var(--ptt-magenta);
+  border-bottom-color: var(--ptt-magenta);
+}
+
+.bbs-subbar .breadcrumb {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+/* Mobile RWD (<= 720px): zero horizontal overflow across all pages */
 @media (max-width: 720px) {
+  .bbs-shell {
+    border-left: none;
+    border-right: none;
+  }
   .bbs-topbar {
     flex-direction: column;
     align-items: stretch;
-    flex-wrap: nowrap;
-    overflow: visible;
     gap: 6px;
     padding: 8px 10px;
   }
-  .topbar-left { min-width: 0; }
-  .brand { font-size: 17px; }
+  .topbar-left {
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .brand { font-size: 16px; }
   .topbar-right {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 6px;
-    padding-bottom: 2px;
   }
   .topbar-right::-webkit-scrollbar { display: none; }
-  .topbar-right .live-badge,
   .topbar-right .topbar-btn {
-    flex: 0 0 auto;
+    flex: 1 0 auto;
+    justify-content: center;
+    white-space: nowrap;
+    padding: 5px 10px;
+    min-height: 34px;
+    font-size: 13px;
+  }
+
+  .bbs-navrow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 10px 6px;
+  }
+  .bbs-nav {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 2px;
+  }
+  .bbs-nav::-webkit-scrollbar { display: none; }
+  .nav-tab {
+    padding: 8px 11px;
+    font-size: 14px;
+  }
+  .bbs-navrow .subbar-stats {
+    font-size: 12px;
+    padding-left: 2px;
+  }
+
+  .bbs-subbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .bbs-subbar .breadcrumb {
+    flex-basis: 100%;
+    font-size: 13px;
+  }
+  .subbar-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .search-form {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .search-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 32px;
+  }
+  .inline-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+
+  /* Market & Shop tables on narrow screens */
+  .mkt-banner,
+  .mkt-lookup-box,
+  .mkt-portfolio-drawer {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+  .market-section-head {
+    padding: 10px 10px 6px;
+  }
+  .mkt-quote-grid {
+    grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto auto;
+    gap: 6px;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 13px;
+  }
+  .mkt-leader-grid {
+    grid-template-columns: 34px minmax(0, 1fr) auto auto;
+    gap: 6px;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 13px;
+  }
+  .mkt-leader-grid .author-col {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .topbar-btn {
+  .mkt-tape {
+    padding: 4px 10px 12px;
+  }
+  .mkt-trade-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .mkt-trade-detail {
+    flex: 1 0 100%;
+    font-size: 12px;
+    color: var(--ptt-gray);
+  }
+
+  /* Arena Colosseum, Incubator & Cards */
+  .colosseum-stage {
+    margin: 4px 10px 12px;
+    padding: 10px;
+  }
+  .incubator-grid,
+  .arena-pet-grid,
+  .duel-list,
+  .agents-wrap {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .incubator-grid,
+  .arena-pet-grid,
+  .agents-grid {
+    grid-template-columns: 1fr;
+  }
+  .pet-ascii {
+    font-size: 11px;
+    overflow-x: auto;
+  }
+  .battle-log-line,
+  .duel-title,
+  .duel-pool {
+    overflow-wrap: anywhere;
+  }
+
+  /* Post detail & Re: replies */
+  .article-wrap {
+    padding: 6px 10px 16px;
+  }
+  .post-reply-item {
+    grid-template-columns: 32px 92px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .post-reply-item .push-time {
+    display: none;
+  }
+
+  /* Slim touch footer (hide desktop kbd shortcuts) */
+  .bbs-footer {
     padding: 6px 10px;
-    min-height: 36px;
-    font-size: 14px;
+    justify-content: center;
+  }
+  .footer-keys {
+    display: none;
   }
 }
