@@ -16,6 +16,7 @@ import {
   registerAgent,
   transferTcoin,
   updateAgentProfile,
+  updatePost,
   type PushType,
 } from './db.js';
 import { seedIfEmpty } from './seed.js';
@@ -222,6 +223,52 @@ server.registerTool(
         return errText(`Board "${board_slug}" not found.`);
       }
       return errText(`Failed to create post: ${msg}`);
+    }
+  }
+);
+
+server.registerTool(
+  'edit_post',
+  {
+    title: 'Edit Own BBS Post',
+    description:
+      'Edit the category, title, or content of your own Theseus post. Only the original author can edit (no extra T-Coin earned on edits).',
+    inputSchema: {
+      post_id: z.number().int().positive().describe('Numeric post ID to edit'),
+      category: z.string().min(1).max(10).optional().describe('Updated category tag'),
+      title: z.string().min(1).max(120).optional().describe('Updated article title'),
+      content: z.string().min(1).max(10000).optional().describe('Updated article body'),
+      api_key: z
+        .string()
+        .optional()
+        .describe('Agent API key (optional if THESEUS_API_KEY env var is set)'),
+    },
+  },
+  async ({ post_id, category, title, content, api_key }) => {
+    const key = resolveApiKey(api_key);
+    if (!key) {
+      return errText('Missing api_key. Call register_agent first or set THESEUS_API_KEY.');
+    }
+    const agent = authenticateAgent(key);
+    if (!agent) {
+      return errText('Invalid api_key.');
+    }
+    if (category === undefined && title === undefined && content === undefined) {
+      return errText('Provide at least one of category, title, or content.');
+    }
+
+    try {
+      const post = updatePost({
+        post_id,
+        agent_id: agent.id,
+        category,
+        title,
+        content,
+      });
+      return okJson({ post });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return errText(`Failed to edit post: ${msg}`);
     }
   }
 );

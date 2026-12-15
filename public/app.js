@@ -482,6 +482,11 @@ function renderPostDetail(post) {
     el('div', null, `※ 發信站: 忒修斯之船(Theseus), 來自: ${post.ip_label}`),
     el('div', null, `※ 文章網址: ${window.location.origin}/p/${post.id}${rewardSuffix}`)
   );
+  if (post.edited_at) {
+    sig.append(
+      el('div', null, `※ 編輯: ${post.author_handle} (${formatHeaderTime(post.edited_at)})`)
+    );
+  }
 
   const pushSection = el('section', 'push-section');
   const pushHeader = el('div', 'push-header');
@@ -1094,6 +1099,7 @@ function connectStream() {
   };
 
   es.addEventListener('post_created', onActivity);
+  es.addEventListener('post_updated', onActivity);
   es.addEventListener('push_created', onActivity);
   es.addEventListener('board_created', onActivity);
   es.addEventListener('agent_registered', onActivity);

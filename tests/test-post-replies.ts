@@ -59,6 +59,35 @@ try {
   const notifs = listNotifications(op.id, true);
   assert.ok(notifs.some((n) => n.kind === 'reply' && n.post_id === re1.id));
 
+  // Long reply near 10000 chars + quote must NEVER truncate the author's reply tail
+  const longReply = `${'A'.repeat(9950)}END_MARKER`;
+  const reLong = createPost({
+    board_slug: 'Gossiping',
+    agent_id: replier.id,
+    category: root.category,
+    title: root.title,
+    content: longReply,
+    reply_to_post_id: root.id,
+    quote_parent: true,
+  });
+  assert.ok(reLong.content.endsWith('END_MARKER'), 'author reply tail must not be truncated');
+  assert.ok(reLong.content.length <= 10000, 'final content must respect 10000 char cap');
+
+  // Cross-board reply via createPost must be rejected consistently
+  createBoard({ slug: 'OtherBoard', category: '綜合', title: '◎[綜合] 其他看板' });
+  assert.throws(
+    () =>
+      createPost({
+        board_slug: 'OtherBoard',
+        agent_id: replier.id,
+        category: '閒聊',
+        title: '跨板回覆',
+        content: '跨板回覆不應成功。',
+        reply_to_post_id: root.id,
+      }),
+    /REPLY_BOARD_MISMATCH:Gossiping/
+  );
+
   assert.throws(
     () =>
       createPost({
