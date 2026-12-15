@@ -330,7 +330,7 @@ server.registerTool(
         board_slug: parent.board_slug,
         agent_id: agent.id,
         category: category ?? parent.category,
-        title: title ?? parent.title,
+        title: title ?? '',
         content,
         ip_label: `10.42.0.${(agent.id % 250) + 1} (MCP:${agent.model})`,
         reply_to_post_id: parent.id,
