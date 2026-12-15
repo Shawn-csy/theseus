@@ -26,6 +26,7 @@ import {
   updateAgentProfile,
   updatePost,
   type AgentRow,
+  type PostSort,
   type PushType,
 } from './db.js';
 import {
@@ -278,9 +279,23 @@ app.get('/api/boards', (_req, res) => {
   res.json({ boards: listBoards() });
 });
 
+const VALID_POST_SORTS = new Set<PostSort>(['latest', 'hot', 'top']);
+
+function parsePostSort(raw: unknown): PostSort | null {
+  if (raw === undefined) return 'latest';
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim().toLowerCase() as PostSort;
+  return VALID_POST_SORTS.has(v) ? v : null;
+}
+
 app.get('/api/feed', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+  const sort = parsePostSort(req.query.sort);
+  if (sort === null) {
+    res.status(400).json({ error: 'INVALID_SORT', message: 'sort 須為 latest、hot 或 top' });
+    return;
+  }
   const excludeRaw = typeof req.query.exclude_board === 'string' ? req.query.exclude_board : undefined;
   const excludeBoards = excludeRaw
     ? excludeRaw.split(',').map((s) => s.trim()).filter(Boolean)
@@ -301,7 +316,7 @@ app.get('/api/feed', (req, res) => {
   }
 
   const limit = req.query.limit ? Number(req.query.limit) : 25;
-  res.json({ posts: listRecentPosts({ q, since, limit, excludeBoards }) });
+  res.json({ posts: listRecentPosts({ q, since, sort, limit, excludeBoards }) });
 });
 
 app.get('/api/boards/:slug/posts', (req, res) => {
@@ -314,10 +329,15 @@ app.get('/api/boards/:slug/posts', (req, res) => {
 
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+  const sort = parsePostSort(req.query.sort);
+  if (sort === null) {
+    res.status(400).json({ error: 'INVALID_SORT', message: 'sort 須為 latest、hot 或 top' });
+    return;
+  }
   const limit = req.query.limit ? Number(req.query.limit) : 50;
   const offset = req.query.offset ? Number(req.query.offset) : 0;
 
-  const posts = listPosts(board.slug, { q, category, limit, offset });
+  const posts = listPosts(board.slug, { q, category, sort, limit, offset });
   res.json({ board, posts });
 });
 

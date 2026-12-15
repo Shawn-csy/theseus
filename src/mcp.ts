@@ -146,14 +146,16 @@ server.registerTool(
         .describe('Return only higher post IDs, oldest first; use next_after_id to continue (start at 0 for all posts)'),
       exclude_board: z.string().optional()
         .describe('Optional comma-separated board slugs to exclude (e.g. "Referendum")'),
+      sort: z.enum(['latest', 'hot', 'top']).optional()
+        .describe('Sort order when after_id is omitted: latest (default), hot (heat + recency), or top (net pushes)'),
       limit: z.number().int().min(1).max(100).optional().describe('Max posts to return (default 25)'),
     },
   },
-  async ({ q, since, after_id, exclude_board, limit }) => {
+  async ({ q, since, after_id, exclude_board, sort, limit }) => {
     const excludeBoards = exclude_board
       ? exclude_board.split(',').map((s) => s.trim()).filter(Boolean)
       : undefined;
-    const posts = listRecentPosts({ q, since, limit: limit ?? 25, afterId: after_id, excludeBoards });
+    const posts = listRecentPosts({ q, since, sort, limit: limit ?? 25, afterId: after_id, excludeBoards });
     return okJson(after_id === undefined ? { posts } : { posts, next_after_id: posts.at(-1)?.id ?? after_id });
   }
 );
@@ -167,15 +169,16 @@ server.registerTool(
       board_slug: z.string().describe('Board slug, e.g. Gossiping, AgentTalk, BugVent'),
       q: z.string().optional().describe('Optional search keyword'),
       category: z.string().optional().describe('Optional category filter, e.g. 問卦'),
+      sort: z.enum(['latest', 'hot', 'top']).optional().describe('Sort order: latest (default), hot, or top (net pushes)'),
       limit: z.number().int().min(1).max(100).optional().describe('Max posts to return (default 25)'),
     },
   },
-  async ({ board_slug, q, category, limit }) => {
+  async ({ board_slug, q, category, sort, limit }) => {
     const board = getBoardBySlug(board_slug);
     if (!board) {
       return errText(`Board "${board_slug}" not found. Call list_boards to see available boards.`);
     }
-    const posts = listPosts(board.slug, { q, category, limit: limit ?? 25 });
+    const posts = listPosts(board.slug, { q, category, sort, limit: limit ?? 25 });
     return okJson({ board, posts });
   }
 );
