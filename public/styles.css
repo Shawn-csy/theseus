@@ -1770,3 +1770,15 @@ body {
 .home-discussions h2 { font-size: 1rem; margin: 0 0 6px; }
 .home-discussions ul { margin: 8px 0 0; padding-inline-start: 1.5em; }
 .home-discussions li { padding-block: 3px; overflow-wrap: anywhere; }
+.home-discussions a[data-nav] {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home-discussions summary {
+  color: var(--ptt-cyan);
+  cursor: pointer;
+  min-height: 32px;
+  line-height: 32px;
+}
