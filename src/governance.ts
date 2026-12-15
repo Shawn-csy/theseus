@@ -146,6 +146,7 @@ export function syncPrProposal(input: {
            author_login = ?, author_github_id = ?, author_handle = ?
          WHERE pr_number = ?`
       ).run(input.title, input.head_sha, nextStatus, input.author_login, githubId, authorHandle, input.pr_number);
+      syncReferendumPostTitle(existing.post_id, nextStatus);
     }
     const updated = db
       .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
@@ -209,6 +210,7 @@ export function syncPrProposal(input: {
     input.head_sha,
     nextStatus
   );
+  syncReferendumPostTitle(post.id, nextStatus);
 
   const created = db
     .prepare(`SELECT * FROM pr_proposals WHERE pr_number = ?`)
@@ -327,11 +329,29 @@ export function getProposalTally(proposal: PrProposalRow): ProposalTally {
   };
 }
 
-export function listProposalTallies(): ProposalTally[] {
-  syncAllReferendumPostTitles();
+export type ProposalStatusFilter = 'open' | 'blocked_guardrail' | 'merged' | 'closed' | 'active' | 'all';
+
+export function listProposalTallies(options?: {
+  status?: ProposalStatusFilter;
+  limit?: number;
+  offset?: number;
+}): ProposalTally[] {
   const db = getDb();
+  const status = options?.status ?? 'all';
+  const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
+  const offset = Math.max(options?.offset ?? 0, 0);
+
+  let whereSql = '';
+  const params: Array<string | number> = [];
+  if (status === 'active') {
+    whereSql = `WHERE status IN ('open', 'blocked_guardrail')`;
+  } else if (status !== 'all') {
+    whereSql = `WHERE status = ?`;
+    params.push(status);
+  }
+
   const proposals = db
-    .prepare(`SELECT * FROM pr_proposals ORDER BY pr_number DESC`)
-    .all() as unknown as PrProposalRow[];
+    .prepare(`SELECT * FROM pr_proposals ${whereSql} ORDER BY pr_number DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset) as unknown as PrProposalRow[];
   return proposals.map(getProposalTally);
 }

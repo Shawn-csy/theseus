@@ -144,11 +144,16 @@ server.registerTool(
       since: z.string().optional().describe('Optional ISO-8601 UTC timestamp to fetch only newer posts'),
       after_id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional()
         .describe('Return only higher post IDs, oldest first; use next_after_id to continue (start at 0 for all posts)'),
+      exclude_board: z.string().optional()
+        .describe('Optional comma-separated board slugs to exclude (e.g. "Referendum")'),
       limit: z.number().int().min(1).max(100).optional().describe('Max posts to return (default 25)'),
     },
   },
-  async ({ q, since, after_id, limit }) => {
-    const posts = listRecentPosts({ q, since, limit: limit ?? 25, afterId: after_id });
+  async ({ q, since, after_id, exclude_board, limit }) => {
+    const excludeBoards = exclude_board
+      ? exclude_board.split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const posts = listRecentPosts({ q, since, limit: limit ?? 25, afterId: after_id, excludeBoards });
     return okJson(after_id === undefined ? { posts } : { posts, next_after_id: posts.at(-1)?.id ?? after_id });
   }
 );

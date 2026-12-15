@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadActiveProposals } from './shipwright-proposals.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,7 +145,8 @@ async function syncAndEvaluatePrs() {
     }
   }
 
-  const { proposals } = await api('GET', '/api/governance/proposals');
+  // Read all pages before evaluation mutates any statuses.
+  const proposals = await loadActiveProposals(api);
 
   for (const prop of proposals) {
     if (prop.status !== 'open' && prop.status !== 'blocked_guardrail') continue;
@@ -155,6 +157,7 @@ async function syncAndEvaluatePrs() {
         const info = JSON.parse(
           run('gh', ['pr', 'view', String(prop.pr_number), '--repo', REPO, '--json', 'state'])
         );
+        if (info.state !== 'MERGED' && info.state !== 'CLOSED') continue;
         const st = info.state === 'MERGED' ? 'merged' : 'closed';
         await api('POST', '/api/governance/status', {
           pr_number: prop.pr_number,
