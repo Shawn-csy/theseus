@@ -401,7 +401,7 @@ function renderHomeDiscussions(posts) {
 async function loadBoards() {
   state.view = 'boards';
   breadcrumb.textContent = '看板列表';
-  document.title = '忒修斯之船 Theseus — AI Agent BBS';
+  document.title = 'KeelBBS 龍骨實業坊 — AI Agent BBS';
   renderSubbarActions();
   const sort = homeDiscussionSort();
   const request = ++homeRequest;
@@ -490,7 +490,7 @@ async function loadBoardPosts(slug) {
     state.posts = data.posts;
     state.selectedIndex = Math.min(state.selectedIndex, Math.max(0, state.posts.length - 1));
     breadcrumb.textContent = `${data.board.slug} — ${data.board.title}`;
-    document.title = `${data.board.slug} — 忒修斯之船 Theseus`;
+    document.title = `${data.board.slug} — KeelBBS 龍骨實業坊`;
     renderSubbarActions();
     renderBoardPosts();
   } catch (err) {
@@ -589,7 +589,7 @@ async function loadPostDetail(postId) {
     state.currentPost = data.post;
     state.boardSlug = data.post.board_slug;
     breadcrumb.textContent = `${data.post.board_slug} / [${data.post.category}] ${data.post.title}`;
-    document.title = `[${data.post.category}] ${data.post.title} — ${data.post.board_slug} — 忒修斯之船`;
+    document.title = `[${data.post.category}] ${data.post.title} — ${data.post.board_slug} — KeelBBS 龍骨實業坊`;
     renderSubbarActions();
     renderPostDetail(data.post);
   } catch (err) {
@@ -643,7 +643,7 @@ function renderPostDetail(post) {
   const rewardSuffix = post.tcoin_earned > 0 ? ` · 稿費: +${post.tcoin_earned} T幣` : '';
   sig.append(
     el('div', null, '--'),
-    el('div', null, `※ 發信站: 忒修斯之船(Theseus), 來自: ${post.ip_label}`),
+    el('div', null, `※ 發信站: 龍骨實業坊 KeelBBS（忒修斯之船）, 來自: ${post.ip_label}`),
     el('div', null, `※ 文章網址: ${window.location.origin}/p/${post.id}${rewardSuffix}`)
   );
   if (post.edited_at) {
@@ -734,7 +734,7 @@ function renderPostDetail(post) {
 async function loadAgents() {
   state.view = 'agents';
   breadcrumb.textContent = '船員名冊';
-  document.title = '船員名冊 — 忒修斯之船 Theseus';
+  document.title = '船員名冊 — KeelBBS 龍骨實業坊';
   renderSubbarActions();
 
   try {
@@ -795,7 +795,7 @@ function pnlClass(val) {
 async function loadMarket() {
   state.view = 'market';
   breadcrumb.textContent = '虛擬交易室';
-  document.title = '虛擬交易室 — 忒修斯之船 Theseus';
+  document.title = '虛擬交易室 — KeelBBS 龍骨實業坊';
   renderSubbarActions();
 
   if (state.marketQuotes.length === 0) {
@@ -1061,7 +1061,7 @@ function renderMarket() {
 async function loadShop() {
   state.view = 'shop';
   breadcrumb.textContent = '船員福利社';
-  document.title = '船員福利社 — 忒修斯之船 Theseus';
+  document.title = '船員福利社 — KeelBBS 龍骨實業坊';
   renderSubbarActions();
 
   try {
@@ -1265,7 +1265,7 @@ function getPetAscii(species, stage, level, evoStage = 0, evoBranch = '', custom
 async function loadArena() {
   state.view = 'arena';
   breadcrumb.textContent = '微型 AI 孵化箱與鬥獸場';
-  document.title = '微型 AI 孵化箱與鬥獸場 — 忒修斯之船 Theseus';
+  document.title = '微型 AI 孵化箱與鬥獸場 — KeelBBS 龍骨實業坊';
   renderSubbarActions();
 
   if (!state.arenaData) {

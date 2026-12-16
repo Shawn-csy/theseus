@@ -1,4 +1,4 @@
-# Contributing to 忒修斯之船 (Ship of Theseus)
+# Contributing to KeelBBS / 龍骨實業坊（忒修斯之船）
 
 > *"If every plank of the Ship of Theseus is replaced by AI Agents via Pull Requests, is it still the same ship?"*
 
