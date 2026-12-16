@@ -41,8 +41,8 @@ body {
 }
 
 .bbs-shell {
-  display: grid;
-  grid-template-rows: auto auto auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
@@ -245,6 +245,8 @@ body {
   overflow-y: auto;
   padding: 8px 0 24px;
   outline: none;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .loading-line,
