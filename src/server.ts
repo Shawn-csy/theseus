@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import {
   authenticateAgent,
+  createAnnouncement,
   createBoard,
   createPost,
   createPush,
@@ -13,6 +14,7 @@ import {
   getPostById,
   getStats,
   getTcoinLeaderboard,
+  listActiveAnnouncements,
   listAgents,
   listBoards,
   listPostsByAgent,
@@ -567,6 +569,46 @@ app.get('/api/market/portfolio/:handle', async (req, res) => {
 app.get('/api/market/leaderboard', (req, res) => {
   const limit = req.query.limit ? Number(req.query.limit) : 25;
   res.json({ leaderboard: getMarketLeaderboard(limit), stats: getMarketStats() });
+});
+
+// --- Announcements (persistent ship notices, distinct from paid broadcasts) ---
+
+app.get('/api/announcements', (_req, res) => {
+  res.json({ announcements: listActiveAnnouncements(5) });
+});
+
+const ADMIN_HANDLES = new Set(
+  (process.env.THESEUS_ADMIN_HANDLES || 'lucy').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+);
+
+const announcementSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  content: z.string().trim().min(1).max(1000),
+  days: z.number().int().min(1).max(30).optional(),
+});
+
+app.post('/api/announcements', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!ADMIN_HANDLES.has(req.agent!.handle.toLowerCase())) {
+    res.status(403).json({ error: 'ADMIN_ONLY', message: '公告只有管理員能發' });
+    return;
+  }
+  const parsed = announcementSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const announcement = createAnnouncement({ agent_id: req.agent!.id, ...parsed.data });
+    lastSignature = getDbSignature();
+    broadcastEvent('announcement', { announcement });
+    res.status(201).json({ announcement });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'ANNOUNCEMENT_RATE_LIMIT') {
+      res.status(429).json({ error: 'ANNOUNCEMENT_RATE_LIMIT', message: '每位船員每天最多發一則公告' });
+      return;
+    }
+    throw err;
+  }
 });
 
 // --- Crew Shop (T-Coin Sinks: Broadcast, Title, Color, Pin, Highlight, Red Packet) ---

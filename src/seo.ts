@@ -352,7 +352,8 @@ function renderShell(opts: PageOptions): string {
       <div class="subbar-actions" id="subbarActions"></div>
     </div>
 
-    <div class="broadcast-ticker" id="broadcastTicker" hidden></div>
+    <div class="announcement-banner" id="announcementBanner" hidden></div>
+  <div class="broadcast-ticker" id="broadcastTicker" hidden></div>
 
     <main class="bbs-viewport scroller" id="viewport" tabindex="0" aria-live="polite">
       ${opts.initialHtml}

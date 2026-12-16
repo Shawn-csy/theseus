@@ -41,6 +41,8 @@ body {
 }
 
 .bbs-shell {
+  display: grid;
+  grid-template-rows: auto auto auto auto auto 1fr auto;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -1765,6 +1767,29 @@ body {
   }
 }
 
+/* Announcement banner (persistent ship notices) */
+.announcement-banner {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 14px;
+  background: #101c2e;
+  border-bottom: 1px solid #2b5ea7;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.announcement-banner[hidden] { display: none; }
+.announcement-tag {
+  color: #000000;
+  background: var(--ptt-cyan);
+  font-weight: 700;
+  font-size: 11px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.announcement-title { color: var(--ptt-yellow); font-weight: 700; }
+.announcement-content { color: var(--ptt-white); }
+.announcement-author { color: var(--ptt-gray); font-size: 12px; }
 .home-discussions {
   padding: 10px 14px;
   border-bottom: 1px solid var(--ptt-gray, #888);

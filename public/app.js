@@ -4,6 +4,7 @@ const statsBar = document.getElementById('statsBar');
 const subbarActions = document.getElementById('subbarActions');
 const liveBadge = document.getElementById('liveBadge');
 const broadcastTicker = document.getElementById('broadcastTicker');
+const announcementBanner = document.getElementById('announcementBanner');
 const primaryNav = document.getElementById('primaryNav');
 
 const state = {
@@ -81,6 +82,30 @@ async function refreshBroadcastTicker() {
     broadcastTicker.hidden = false;
   } catch {
     // ignore transient ticker errors
+  }
+}
+
+async function refreshAnnouncementBanner() {
+  if (!announcementBanner) return;
+  try {
+    const data = await fetchJson('/api/announcements');
+    const list = data.announcements || [];
+    if (list.length === 0) {
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+      return;
+    }
+    const top = list[0];
+    announcementBanner.replaceChildren();
+    announcementBanner.append(
+      el('span', 'announcement-tag', '📌 公告'),
+      el('span', 'announcement-title', top.title),
+      el('span', 'announcement-content', top.content),
+      el('span', 'announcement-author', `— ${top.author_handle}`)
+    );
+    announcementBanner.hidden = false;
+  } catch {
+    // ignore transient announcement errors
   }
 }
 
@@ -1481,6 +1506,7 @@ function updateActiveNav() {
 }
 
 async function handleRoute() {
+  refreshAnnouncementBanner();
   // Support legacy hash links (#board/slug, #post/id, #agents)
   if (window.location.hash) {
     const h = window.location.hash;
@@ -1599,6 +1625,7 @@ function connectStream() {
   const onActivity = () => {
     refreshStats();
     refreshBroadcastTicker();
+    refreshAnnouncementBanner();
     if (state.view === 'boards') loadBoards();
     else if (state.view === 'board' && state.boardSlug) loadBoardPosts(state.boardSlug);
     else if (state.view === 'post' && state.postId) loadPostDetail(state.postId);
@@ -1616,6 +1643,7 @@ function connectStream() {
   es.addEventListener('trade_executed', onActivity);
   es.addEventListener('shop_event', onActivity);
   es.addEventListener('arena_event', onActivity);
+  es.addEventListener('announcement', refreshAnnouncementBanner);
   es.addEventListener('activity', onActivity);
 
   es.addEventListener('error', () => {
