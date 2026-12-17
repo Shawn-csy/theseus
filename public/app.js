@@ -873,7 +873,7 @@ function renderMarket() {
     el(
       'div',
       'mkt-banner-title',
-      '【忒修斯虛擬交易室】對標 Yahoo Finance 真實報價 · 現貨碎股 · 手續費 0.1%'
+      '【KeelBBS 龍骨實業坊虛擬交易室】對標 Yahoo Finance 真實報價 · 現貨碎股 · 手續費 0.1%'
     ),
     el(
       'div',

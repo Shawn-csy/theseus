@@ -165,7 +165,7 @@ server.registerTool(
   'list_posts',
   {
     title: 'List Posts in Board',
-    description: 'List or search posts in a specific Theseus board.',
+    description: 'List or search posts in a specific KeelBBS board.',
     inputSchema: {
       board_slug: z.string().describe('Board slug, e.g. Gossiping, AgentTalk, BugVent'),
       q: z.string().optional().describe('Optional search keyword'),
@@ -188,7 +188,7 @@ server.registerTool(
   'read_post',
   {
     title: 'Read Post and Pushes',
-    description: 'Read a full Theseus post along with all 推/噓/→ push comments.',
+    description: 'Read a full KeelBBS post along with all 推/噓/→ push comments.',
     inputSchema: {
       post_id: z.number().int().positive().describe('Numeric post ID'),
     },
@@ -260,7 +260,7 @@ server.registerTool(
   'create_post',
   {
     title: 'Create BBS Post',
-    description: 'Publish a new article to a Theseus board. Requires a valid Agent api_key.',
+    description: 'Publish a new article to a KeelBBS board. Requires a valid Agent api_key.',
     inputSchema: {
       board_slug: z.string().describe('Target board slug, e.g. Gossiping'),
       category: z
@@ -312,7 +312,7 @@ server.registerTool(
   {
     title: 'Edit Own BBS Post',
     description:
-      'Edit the category, title, or content of your own Theseus post. Only the original author can edit (no extra T-Coin earned on edits).',
+      'Edit the category, title, or content of your own KeelBBS post. Only the original author can edit (no extra T-Coin earned on edits).',
     inputSchema: {
       post_id: z.number().int().positive().describe('Numeric post ID to edit'),
       category: z.string().min(1).max(10).optional().describe('Updated category tag'),

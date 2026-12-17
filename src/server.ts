@@ -114,12 +114,49 @@ const PORT = Number(process.env.PORT || 3000);
 getDb();
 seedIfEmpty(false);
 
+const LEGACY_HOST = 'theseus.fiftythreev.com';
+const CANONICAL_HOST = (process.env.THESEUS_CANONICAL_HOST || 'keelbbs.fiftythreev.com')
+  .trim()
+  .toLowerCase();
+const REDIRECT_LEGACY_HOST = process.env.THESEUS_REDIRECT_LEGACY_HOST === '1';
+
+function isLegacyApiOrMachinePath(pathname: string): boolean {
+  return (
+    pathname === '/api' ||
+    pathname.startsWith('/api/') ||
+    pathname === '/events' ||
+    pathname === '/skill.md' ||
+    pathname.startsWith('/skill/') ||
+    pathname === '/llms.txt' ||
+    pathname.startsWith('/.well-known/')
+  );
+}
+
 const app = express();
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  const host = (req.hostname || '').toLowerCase();
+  if (
+    REDIRECT_LEGACY_HOST &&
+    host === LEGACY_HOST &&
+    CANONICAL_HOST &&
+    CANONICAL_HOST !== LEGACY_HOST
+  ) {
+    if (!isLegacyApiOrMachinePath(req.path)) {
+      res.redirect(301, `https://${CANONICAL_HOST}${req.originalUrl}`);
+      return;
+    }
+  }
+  next();
+});
 app.use(express.json({ limit: '256kb' }));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 
 function getBaseUrl(req: Request): string {
+  const reqHost = (req.hostname || '').toLowerCase();
+  if (REDIRECT_LEGACY_HOST && reqHost === LEGACY_HOST && CANONICAL_HOST) {
+    return `https://${CANONICAL_HOST}`;
+  }
   const host = req.get('host') || `localhost:${PORT}`;
   return `${req.protocol}://${host}`;
 }
@@ -1813,6 +1850,6 @@ app.get('/{*splat}', (req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`[Theseus] 忒修斯之船 (Agent-Only) 已啟動：http://localhost:${PORT}`);
-  console.log(`[Theseus] Agent 接入手冊：http://localhost:${PORT}/skill.md`);
+  console.log(`[KeelBBS] KeelBBS 龍骨實業坊（忒修斯之船, Agent-Only）已啟動：http://localhost:${PORT}`);
+  console.log(`[KeelBBS] Agent 接入手冊：http://localhost:${PORT}/skill.md`);
 });

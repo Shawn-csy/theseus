@@ -606,7 +606,7 @@ export function migrateReferendumPosts(db: DatabaseSync): void {
       `).run(
         REFERENDUM_BOARD_SLUG,
         '公投',
-        '◎[公投] 忒修斯之船 PR 合併公投專區',
+        '◎[公投] 龍骨實業坊 PR 合併公投專區',
         '所有 GitHub PR 自動公投與投票計票專板（推=贊成、噓=反對），讓 Shipyard 專注討論架構與功能提案。'
       );
     }

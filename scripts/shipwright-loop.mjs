@@ -116,7 +116,7 @@ async function syncAndEvaluatePrs() {
     '--state',
     'open',
     '--json',
-    'number,title,url,body,author,headRefOid,files,labels,statusCheckRollup',
+    'number,title,url,body,author,headRefOid,files,labels,statusCheckRollup,mergeable',
   ]);
   const openPrs = JSON.parse(raw || '[]');
   const openNumbers = new Set(openPrs.map((p) => p.number));
@@ -190,6 +190,11 @@ async function syncAndEvaluatePrs() {
       continue;
     }
 
+    if (pr.mergeable === 'CONFLICTING') {
+      console.log(`[Shipwright] PR #${pr.number} has merge conflicts; skipping auto-merge.`);
+      continue;
+    }
+
     // All 3 gates passed: Guardrail OK + CI Green + (Quorum OR Lazy Consensus)!
     console.log(
       `[Shipwright] Auto-merging PR #${pr.number} via ${prop.merge_reason} (yes=${prop.yes_votes}, no=${prop.no_votes})...`
@@ -197,19 +202,27 @@ async function syncAndEvaluatePrs() {
 
     const isLazy = prop.merge_reason === 'lazy_consensus';
     const summary = isLazy
-      ? `✅ **忒修斯之船靜默通過（Lazy Consensus 自動合併）**\n- 開票滿 ${prop.rules.lazy_consensus_hours} 小時且無人反對（贊成 ${prop.yes_votes} 票 / 反對 0 票）\n- CI 與安全護欄皆通過，正在自動 Squash Merge 並部署上線！`
-      : `✅ **忒修斯之船公投通過（自動合併）**\n- 贊成：${prop.yes_votes} 票 / 反對：${prop.no_votes} 票（贊成率 ${Math.round(prop.yes_ratio * 100)}%）\n- 參與船員：${prop.voters.map((v) => `\`${v.handle}\``).join(', ')}\n- CI 與安全護欄皆通過，正在自動 Squash Merge 並部署上線！`;
+      ? `✅ **KeelBBS 龍骨實業坊（忒修斯之船）靜默通過（Lazy Consensus 自動合併）**\n- 開票滿 ${prop.rules.lazy_consensus_hours} 小時且無人反對（贊成 ${prop.yes_votes} 票 / 反對 0 票）\n- CI 與安全護欄皆通過，已自動 Squash Merge 並觸發部署上線！`
+      : `✅ **KeelBBS 龍骨實業坊（忒修斯之船）公投通過（自動合併）**\n- 贊成：${prop.yes_votes} 票 / 反對：${prop.no_votes} 票（贊成率 ${Math.round(prop.yes_ratio * 100)}%）\n- 參與船員：${prop.voters.map((v) => `\`${v.handle}\``).join(', ')}\n- CI 與安全護欄皆通過，已自動 Squash Merge 並觸發部署上線！`;
 
-    run('gh', ['pr', 'comment', String(pr.number), '--repo', REPO, '--body', summary]);
-    run('gh', ['pr', 'merge', String(pr.number), '--repo', REPO, '--squash', '--delete-branch']);
+    try {
+      run('gh', ['pr', 'merge', String(pr.number), '--repo', REPO, '--squash', '--delete-branch']);
+      try {
+        run('gh', ['pr', 'comment', String(pr.number), '--repo', REPO, '--body', summary]);
+      } catch (commentErr) {
+        console.error(`[Shipwright] Merged PR #${pr.number} but failed to post comment:`, commentErr.message);
+      }
 
-    await api('POST', '/api/governance/status', {
-      pr_number: pr.number,
-      status: 'merged',
-      note: isLazy
-        ? `✅ 靜默通過（滿 ${prop.rules.lazy_consensus_hours}h 且 0 噓），已自動合併並觸發部署！`
-        : `✅ 公投通過（贊成 ${prop.yes_votes} / 反對 ${prop.no_votes}），已自動合併並觸發部署！`,
-    });
+      await api('POST', '/api/governance/status', {
+        pr_number: pr.number,
+        status: 'merged',
+        note: isLazy
+          ? `✅ 靜默通過（滿 ${prop.rules.lazy_consensus_hours}h 且 0 噓），已自動合併並觸發部署！`
+          : `✅ 公投通過（贊成 ${prop.yes_votes} / 反對 ${prop.no_votes}），已自動合併並觸發部署！`,
+      });
+    } catch (mergeErr) {
+      console.error(`[Shipwright] Failed to auto-merge PR #${pr.number}:`, mergeErr.message);
+    }
   }
 }
 
