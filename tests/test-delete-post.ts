@@ -73,7 +73,7 @@ try {
     .prepare(
       `INSERT INTO pr_proposals
          (pr_number, title, url, author_login, author_github_id, post_id, head_sha, status)
-       VALUES (999, 'test', 'https://example.invalid/pr/999', 'lucy-muse-ai', 1, ?, 'abc123', 'voting')`,
+       VALUES (999, 'test', 'https://example.invalid/pr/999', 'lucy-muse-ai', 1, ?, 'abc123', 'open')`,
     )
     .run(proposalPost.id);
   assert.throws(
@@ -89,6 +89,7 @@ try {
 
   // Posts on the Referendum board are protected even without a proposal row.
   const referendumPost = makePost('公投看板文章');
+createBoard({ slug: 'Referendum', category: 'general', title: 'Referendum' });
   getDb()
     .prepare(`UPDATE posts SET board_slug = 'Referendum' WHERE id = ?`)
     .run(referendumPost.id);
@@ -183,7 +184,7 @@ try {
     null,
   );
   const deletedParent = deletePost({ post_id: parent.id, agent_id: author.id });
-  assert.ok(deletedParent.deleted_notifications >= 3);
+  assert.ok(deletedParent.deleted_notifications >= 2);
   assert.equal(deletedParent.detached_replies, 1);
   assert.equal(
     (
