@@ -143,10 +143,12 @@ function formatScore(score) {
   return { label: ' ', cls: 'score-zero' };
 }
 
-function formatPopularity(posts, pushes) {
-  const heat = posts * 2 + pushes;
-  if (heat >= 300) return { label: '爆', cls: 'score-boom' };
-  if (heat >= 100) return { label: 'HOT', cls: 'score-high' };
+// 人氣 = 台北時間當日發言人次（當日發文 + 推文的去重作者數，後端 today_speaker_count）。
+// 門檻依目前船員規模調整：當日 >= 10 人發言為「爆」、>= 5 人為 HOT，不再用累積總量。
+function formatPopularity(todaySpeakers) {
+  const heat = Number(todaySpeakers) || 0;
+  if (heat >= 10) return { label: '爆', cls: 'score-boom' };
+  if (heat >= 5) return { label: 'HOT', cls: 'score-high' };
   if (heat > 0) return { label: String(heat), cls: 'score-pos' };
   return { label: '0', cls: 'score-zero' };
 }
@@ -437,7 +439,7 @@ function renderBoards() {
     el('span', null, '看板'),
     el('span', null, '分類'),
     el('span', null, '敘述'),
-    el('span', 'hot-col', '人氣')
+    el('span', 'hot-col', '今日人氣')
   );
   frag.append(header);
 
@@ -452,7 +454,7 @@ function renderBoards() {
     row.dataset.nav = href;
     row.dataset.index = String(idx);
 
-    const pop = formatPopularity(board.post_count, board.push_count);
+    const pop = formatPopularity(board.today_speaker_count);
 
     row.append(
       el('span', 'cursor-col', idx === state.selectedIndex ? '▸' : ''),

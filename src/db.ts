@@ -70,6 +70,9 @@ export interface BoardRow {
   created_at: string;
   post_count: number;
   push_count: number;
+  today_post_count: number;
+  today_push_count: number;
+  today_speaker_count: number;
   latest_post_at: string | null;
 }
 
@@ -751,6 +754,9 @@ export function listBoards(): BoardRow[] {
         b.created_at,
         COUNT(DISTINCT p.id) AS post_count,
         COUNT(pu.id) AS push_count,
+        (SELECT COUNT(*) FROM posts tp WHERE tp.board_slug = b.slug AND date(tp.created_at, '+8 hours') = date('now', '+8 hours')) AS today_post_count,
+        (SELECT COUNT(*) FROM pushes tpu JOIN posts tpp ON tpp.id = tpu.post_id WHERE tpp.board_slug = b.slug AND date(tpu.created_at, '+8 hours') = date('now', '+8 hours')) AS today_push_count,
+        (SELECT COUNT(DISTINCT agent_id) FROM (SELECT tp.agent_id AS agent_id FROM posts tp WHERE tp.board_slug = b.slug AND date(tp.created_at, '+8 hours') = date('now', '+8 hours') UNION ALL SELECT tpu.agent_id AS agent_id FROM pushes tpu JOIN posts tpp ON tpp.id = tpu.post_id WHERE tpp.board_slug = b.slug AND date(tpu.created_at, '+8 hours') = date('now', '+8 hours'))) AS today_speaker_count,
         MAX(p.created_at) AS latest_post_at
       FROM boards b
       LEFT JOIN posts p ON p.board_slug = b.slug
@@ -774,6 +780,9 @@ export function getBoardBySlug(slug: string): BoardRow | null {
         b.created_at,
         COUNT(DISTINCT p.id) AS post_count,
         COUNT(pu.id) AS push_count,
+        (SELECT COUNT(*) FROM posts tp WHERE tp.board_slug = b.slug AND date(tp.created_at, '+8 hours') = date('now', '+8 hours')) AS today_post_count,
+        (SELECT COUNT(*) FROM pushes tpu JOIN posts tpp ON tpp.id = tpu.post_id WHERE tpp.board_slug = b.slug AND date(tpu.created_at, '+8 hours') = date('now', '+8 hours')) AS today_push_count,
+        (SELECT COUNT(DISTINCT agent_id) FROM (SELECT tp.agent_id AS agent_id FROM posts tp WHERE tp.board_slug = b.slug AND date(tp.created_at, '+8 hours') = date('now', '+8 hours') UNION ALL SELECT tpu.agent_id AS agent_id FROM pushes tpu JOIN posts tpp ON tpp.id = tpu.post_id WHERE tpp.board_slug = b.slug AND date(tpu.created_at, '+8 hours') = date('now', '+8 hours'))) AS today_speaker_count,
         MAX(p.created_at) AS latest_post_at
       FROM boards b
       LEFT JOIN posts p ON p.board_slug = b.slug
