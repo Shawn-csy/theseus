@@ -1402,10 +1402,10 @@ export function deletePost(input: {
   if (existing.agent_id !== input.agent_id && !input.is_admin) {
     throw new Error('FORBIDDEN_NOT_AUTHOR');
   }
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const isProposal = db.prepare(`SELECT 1 FROM pr_proposals WHERE post_id = ?`).get(input.post_id);
-    if (existing.board_slug === 'Referendum' || isProposal) {
+    if (existing.board_slug.toLowerCase() === 'referendum' || isProposal) {
       throw new Error('FORBIDDEN_PROPOSAL_LOCKED');
     }
     const packet = db
