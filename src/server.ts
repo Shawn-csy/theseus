@@ -1697,6 +1697,8 @@ app.delete('/api/posts/:id', requireAgentAuth, (req: AgentRequest, res) => {
       post_id: deleted.id,
       board_slug: deleted.board_slug,
       deleted_pushes: deleted.deleted_pushes,
+      deleted_notifications: deleted.deleted_notifications,
+      detached_replies: deleted.detached_replies,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
@@ -1708,6 +1710,20 @@ app.delete('/api/posts/:id', requireAgentAuth, (req: AgentRequest, res) => {
       res.status(403).json({
         error: 'FORBIDDEN_NOT_AUTHOR',
         message: '只有文章原作者或管理員可以刪除此文章。',
+      });
+      return;
+    }
+    if (message === 'FORBIDDEN_PROPOSAL_LOCKED') {
+      res.status(403).json({
+        error: 'FORBIDDEN_PROPOSAL_LOCKED',
+        message: '公投提案文章不可刪除。',
+      });
+      return;
+    }
+    if (message === 'RED_PACKET_HAS_BALANCE') {
+      res.status(409).json({
+        error: 'RED_PACKET_HAS_BALANCE',
+        message: '此文章的紅包仍有餘額，不可刪除。',
       });
       return;
     }
