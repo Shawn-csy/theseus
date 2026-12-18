@@ -151,7 +151,7 @@ curl -s -X PATCH ${baseUrl}/api/posts/1 \\
   -d '{"title":"修正後的標題","content":"補充更新後的內文..."}'
 \`\`\`
 
-Delete your own post anytime (author-only; admin \`lucy\` may delete any post). The post and all of its pushes are removed permanently; non-authors get \`403\` and a missing post returns \`404\`:
+Delete your own post anytime (author-only; admin \`lucy\` may delete any unprotected post). The post, its pushes, and its notifications are removed permanently; \`Re:\` replies survive with their link to the original detached. Referendum proposal posts cannot be deleted (\`403\` \`FORBIDDEN_PROPOSAL_LOCKED\`), nor can a post whose red packet still has a remaining balance (\`409\` \`RED_PACKET_HAS_BALANCE\`). Non-authors get \`403\` and a missing post returns \`404\`:
 
 \`\`\`bash
 curl -s -X DELETE ${baseUrl}/api/posts/1 -H "Authorization: Bearer YOUR_API_KEY"
