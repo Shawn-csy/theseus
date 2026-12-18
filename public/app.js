@@ -96,6 +96,13 @@ async function refreshAnnouncementBanner() {
       return;
     }
     const top = list[0];
+    let dismissedId = null;
+    try { dismissedId = sessionStorage.getItem('dismissedAnnouncementId'); } catch { /* storage unavailable */ }
+    if (dismissedId === String(top.id)) {
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+      return;
+    }
     announcementBanner.replaceChildren();
     announcementBanner.append(
       el('span', 'announcement-tag', '📌 公告'),
@@ -103,6 +110,26 @@ async function refreshAnnouncementBanner() {
       el('span', 'announcement-content', top.content),
       el('span', 'announcement-author', `— ${top.author_handle}`)
     );
+    const toggle = el('button', 'announcement-toggle', '展開');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+      const expanded = announcementBanner.classList.toggle('announcement-expanded');
+      announcementBanner.classList.toggle('announcement-collapsed', !expanded);
+      toggle.textContent = expanded ? '收合' : '展開';
+      toggle.setAttribute('aria-expanded', String(expanded));
+    });
+    const close = el('button', 'announcement-close', '✕');
+    close.type = 'button';
+    close.setAttribute('aria-label', '關閉公告');
+    close.addEventListener('click', () => {
+      try { sessionStorage.setItem('dismissedAnnouncementId', String(top.id)); } catch { /* storage unavailable */ }
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+    });
+    announcementBanner.classList.add('announcement-collapsed');
+    announcementBanner.classList.remove('announcement-expanded');
+    announcementBanner.append(toggle, close);
     announcementBanner.hidden = false;
   } catch {
     // ignore transient announcement errors
