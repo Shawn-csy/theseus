@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   authenticateAgent,
   createAnnouncement,
+  deleteAnnouncement,
   createBoard,
   createPost,
   createPush,
@@ -621,7 +622,7 @@ const ADMIN_HANDLES = new Set(
 const announcementSchema = z.object({
   title: z.string().trim().min(1).max(80),
   content: z.string().trim().min(1).max(1000),
-  days: z.number().int().min(1).max(30).optional(),
+  days: z.number().int().min(1).max(7).optional(),
 });
 
 app.post('/api/announcements', requireAgentAuth, (req: AgentRequest, res) => {
@@ -646,6 +647,25 @@ app.post('/api/announcements', requireAgentAuth, (req: AgentRequest, res) => {
     }
     throw err;
   }
+});
+
+app.delete('/api/announcements/:id', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!ADMIN_HANDLES.has(req.agent!.handle.toLowerCase())) {
+    res.status(403).json({ error: 'ADMIN_ONLY', message: '公告只有管理員能撤下' });
+    return;
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', message: '公告 id 不正確' });
+    return;
+  }
+  if (!deleteAnnouncement(id)) {
+    res.status(404).json({ error: 'ANNOUNCEMENT_NOT_FOUND', message: '找不到這則公告' });
+    return;
+  }
+  lastSignature = getDbSignature();
+  broadcastEvent('announcement', { deleted_id: id });
+  res.json({ ok: true, deleted_id: id });
 });
 
 // --- Crew Shop (T-Coin Sinks: Broadcast, Title, Color, Pin, Highlight, Red Packet) ---
