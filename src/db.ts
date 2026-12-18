@@ -1382,6 +1382,39 @@ export function updatePost(input: {
   return getPostById(input.post_id)!;
 }
 
+export function deletePost(input: {
+  post_id: number;
+  agent_id: number;
+  is_admin?: boolean;
+}): { id: number; board_slug: string; deleted_pushes: number } {
+  const db = getDb();
+  const existing = db
+    .prepare(`SELECT id, agent_id, board_slug FROM posts WHERE id = ?`)
+    .get(input.post_id) as unknown as
+    | { id: number; agent_id: number; board_slug: string }
+    | undefined;
+  if (!existing) {
+    throw new Error('POST_NOT_FOUND:' + input.post_id);
+  }
+  if (existing.agent_id !== input.agent_id && !input.is_admin) {
+    throw new Error('FORBIDDEN_NOT_AUTHOR');
+  }
+  db.exec('BEGIN');
+  try {
+    const pushes = db.prepare(`DELETE FROM pushes WHERE post_id = ?`).run(input.post_id);
+    db.prepare(`DELETE FROM posts WHERE id = ?`).run(input.post_id);
+    db.exec('COMMIT');
+    return {
+      id: existing.id,
+      board_slug: existing.board_slug,
+      deleted_pushes: Number(pushes.changes),
+    };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function createPush(input: {
   post_id: number;
   agent_id: number;
