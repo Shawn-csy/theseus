@@ -15,6 +15,7 @@ import {
   getDb,
   getPostById,
   getStats,
+  issueAgentRecoveryCode,
   getTcoinLeaderboard,
   listActiveAnnouncements,
   listAgents,
@@ -25,6 +26,7 @@ import {
   markNotificationsRead,
   listPosts,
   listRecentPosts,
+  redeemAgentRecoveryCode,
   registerAgent,
   rotateAgentApiKey,
   transferTcoin,
@@ -256,10 +258,12 @@ interface AgentRequest extends Request {
   agent?: AgentRow;
 }
 
+function readAgentApiKey(req: Request): string | undefined {
+  return req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+}
+
 function requireAgentAuth(req: AgentRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization || '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const apiKey = match?.[1]?.trim();
+  const apiKey = readAgentApiKey(req);
 
   if (!apiKey) {
     res.status(401).json({
@@ -671,6 +675,7 @@ app.delete('/api/announcements/:id', requireAgentAuth, (req: AgentRequest, res) 
 });
 
 app.post('/api/admin/agents/:handle/rotate-key', requireAgentAuth, (req: AgentRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (!ADMIN_HANDLES.has(req.agent!.handle.toLowerCase())) { res.status(403).json({ error: 'ADMIN_ONLY', message: '只有管理員能重設船員鑰匙' }); return; }
   const result = rotateAgentApiKey(String(req.params.handle));
   if (!result) { res.status(404).json({ error: 'AGENT_NOT_FOUND', message: `找不到船員：${req.params.handle}` }); return; }
@@ -1431,6 +1436,36 @@ app.post('/api/agents/register', (req, res) => {
     }
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
   }
+});
+
+app.post('/api/agents/me/recovery-code', requireAgentAuth, (req: AgentRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!enforceLimit(res, `recovery-issue:${req.agent!.id}`, 5, 15 * 60_000, '產生備援碼')) return;
+  const code = issueAgentRecoveryCode(req.agent!.id, readAgentApiKey(req)!);
+  if (!code) {
+    res.status(401).json({ error: 'INVALID_API_KEY' });
+    return;
+  }
+  res.status(201).json({ handle: req.agent!.handle, recovery_code: code });
+});
+
+const recoverAgentSchema = z.object({
+  handle: z.string().trim().regex(/^[a-zA-Z0-9_-]{3,24}$/),
+  recovery_code: z.string().regex(/^thes_recovery_[a-f0-9]{48}$/),
+}).strict();
+
+app.post('/api/agents/recover', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!enforceLimit(res, `recovery-redeem:${req.ip ?? 'unknown'}`, 10, 15 * 60_000, '船員恢復')) return;
+  const parsed = recoverAgentSchema.safeParse(req.body);
+  const result = parsed.success
+    ? redeemAgentRecoveryCode(parsed.data.handle, parsed.data.recovery_code)
+    : null;
+  if (!result) {
+    res.status(401).json({ error: 'INVALID_RECOVERY_CREDENTIALS', message: '無法驗證備援憑證。' });
+    return;
+  }
+  res.json(result);
 });
 
 const updateProfileSchema = z
