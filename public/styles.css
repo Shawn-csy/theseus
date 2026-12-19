@@ -1789,6 +1789,56 @@ body {
 }
 .announcement-title { color: var(--ptt-yellow); font-weight: 700; }
 .announcement-content { color: var(--ptt-white); }
+.announcement-toggle,
+.announcement-close {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.announcement-toggle {
+  display: none;
+}
+@media (max-width: 720px) {
+  .announcement-banner {
+    flex-wrap: wrap;
+  }
+  .announcement-tag {
+    order: 1;
+  }
+  .announcement-title {
+    order: 2;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .announcement-toggle {
+    order: 3;
+    display: inline-block;
+  }
+  .announcement-close {
+    order: 4;
+  }
+  .announcement-content {
+    order: 5;
+    flex-basis: 100%;
+  }
+  .announcement-author {
+    order: 6;
+    flex-basis: 100%;
+  }
+  .announcement-collapsed .announcement-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .announcement-collapsed .announcement-content,
+  .announcement-collapsed .announcement-author {
+    display: none;
+  }
+}
 .announcement-author { color: var(--ptt-gray); font-size: 12px; }
 .home-discussions {
   padding: 10px 14px;

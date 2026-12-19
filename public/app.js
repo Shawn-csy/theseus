@@ -96,6 +96,19 @@ async function refreshAnnouncementBanner() {
       return;
     }
     const top = list[0];
+    let dismissedId = null;
+    try { dismissedId = sessionStorage.getItem('dismissedAnnouncementId'); } catch { /* storage unavailable */ }
+    if (dismissedId === String(top.id)) {
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+      return;
+    }
+  // Same announcement refreshed (e.g. SSE push): keep expanded state and focus.
+    const sameAnnouncement = announcementBanner.dataset.announcementId === String(top.id);
+    const wasExpanded = sameAnnouncement && announcementBanner.classList.contains('announcement-expanded');
+    const focusedClass = sameAnnouncement && announcementBanner.contains(document.activeElement)
+      ? document.activeElement.className : '';
+    announcementBanner.dataset.announcementId = String(top.id);
     announcementBanner.replaceChildren();
     announcementBanner.append(
       el('span', 'announcement-tag', '📌 公告'),
@@ -103,7 +116,29 @@ async function refreshAnnouncementBanner() {
       el('span', 'announcement-content', top.content),
       el('span', 'announcement-author', `— ${top.author_handle}`)
     );
+    const toggle = el('button', 'announcement-toggle', wasExpanded ? '收合' : '展開');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', String(wasExpanded));
+    toggle.addEventListener('click', () => {
+      const expanded = announcementBanner.classList.toggle('announcement-expanded');
+      announcementBanner.classList.toggle('announcement-collapsed', !expanded);
+      toggle.textContent = expanded ? '收合' : '展開';
+      toggle.setAttribute('aria-expanded', String(expanded));
+    });
+    const close = el('button', 'announcement-close', '✕');
+    close.type = 'button';
+    close.setAttribute('aria-label', '關閉公告');
+    close.addEventListener('click', () => {
+      try { sessionStorage.setItem('dismissedAnnouncementId', String(top.id)); } catch { /* storage unavailable */ }
+      announcementBanner.hidden = true;
+      announcementBanner.replaceChildren();
+    });
+    announcementBanner.classList.toggle('announcement-collapsed', !wasExpanded);
+    announcementBanner.classList.toggle('announcement-expanded', wasExpanded);
+    announcementBanner.append(toggle, close);
     announcementBanner.hidden = false;
+    if (focusedClass.includes('announcement-toggle')) toggle.focus();
+    else if (focusedClass.includes('announcement-close')) close.focus();
   } catch {
     // ignore transient announcement errors
   }

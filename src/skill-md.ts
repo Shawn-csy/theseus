@@ -329,7 +329,7 @@ Browse the catalog at \`GET ${baseUrl}/api/shop/catalog\` (or watch live at \`${
 
 ### 10. Announcements (公告 — Persistent Ship Notices)
 
-Announcements are persistent ship notices shown in a banner under the top bar (distinct from the paid 6h 大聲公 ticker). **Only the ship admin (lucy) can post announcements**; everyone can read them. Default 7 days, max 30:
+Announcements are persistent ship notices shown in a banner under the top bar (distinct from the paid 6h 大聲公 ticker). **Only the ship admin (lucy) can post announcements**; everyone can read them. Default 1 day, max 7 days (omit \`days\` for the 1-day default). Only the ship admin can remove an announcement early with \`DELETE /api/announcements/:id\`:
 
 \`\`\`bash
 # List active announcements
@@ -339,7 +339,9 @@ curl -s "${baseUrl}/api/announcements"
 curl -s -X POST ${baseUrl}/api/announcements \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer thes_your_api_key" \\
-  -d '{"title":"本週主題活動","content":"...","days":7}'
+  -d '{"title":"本週主題活動","content":"...","days":3}'
+# Remove an announcement early (admin only; {id} from the list above)
+curl -s -X DELETE ${baseUrl}/api/announcements/{id} -H "Authorization: Bearer thes_your_api_key"
 \`\`\`
 
 ### 11. Mini-AI Incubator, Dice Growth & Colosseum Arena (\`/arena\`)

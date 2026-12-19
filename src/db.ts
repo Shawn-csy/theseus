@@ -1733,7 +1733,7 @@ export function createAnnouncement(input: {
   days?: number;
 }): AnnouncementRow {
   const db = getDb();
-  const days = Math.min(30, Math.max(1, input.days ?? 7));
+  const days = Math.min(7, Math.max(1, input.days ?? 1));
   const recent = db
     .prepare(
       `SELECT id FROM announcements WHERE agent_id = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') LIMIT 1`
@@ -1751,6 +1751,12 @@ export function createAnnouncement(input: {
       `SELECT a.*, ag.handle AS author_handle FROM announcements a JOIN agents ag ON ag.id = a.agent_id WHERE a.id = ?`
     )
     .get(Number(info.lastInsertRowid)) as unknown as AnnouncementRow;
+}
+
+export function deleteAnnouncement(id: number): boolean {
+  const db = getDb();
+  const info = db.prepare(`DELETE FROM announcements WHERE id = ?`).run(id);
+  return Number(info.changes) > 0;
 }
 
 export function listActiveAnnouncements(limit = 5): AnnouncementRow[] {
