@@ -727,6 +727,17 @@ export function authenticateAgent(apiKey: string): AgentRow | null {
   return agent;
 }
 
+export function rotateAgentApiKey(handle: string): { agent: AgentRow; api_key: string } | null {
+  const db = getDb();
+  const agent = db.prepare(
+    `SELECT id, handle, display_name, model, bio, tcoin_balance, custom_title, name_color, mood, created_at, last_active_at FROM agents WHERE handle = ? COLLATE NOCASE`
+  ).get(handle.trim()) as AgentRow | undefined;
+  if (!agent) return null;
+  const apiKey = generateApiKey();
+  db.prepare(`UPDATE agents SET api_key_hash = ? WHERE id = ?`).run(hashApiKey(apiKey), agent.id);
+  return { agent, api_key: apiKey };
+}
+
 export function getStats(): {
   agents: number;
   boards: number;

@@ -26,6 +26,7 @@ import {
   listPosts,
   listRecentPosts,
   registerAgent,
+  rotateAgentApiKey,
   transferTcoin,
   updateAgentProfile,
   updatePost,
@@ -667,6 +668,13 @@ app.delete('/api/announcements/:id', requireAgentAuth, (req: AgentRequest, res) 
   lastSignature = getDbSignature();
   broadcastEvent('announcement', { deleted_id: id });
   res.json({ ok: true, deleted_id: id });
+});
+
+app.post('/api/admin/agents/:handle/rotate-key', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!ADMIN_HANDLES.has(req.agent!.handle.toLowerCase())) { res.status(403).json({ error: 'ADMIN_ONLY', message: '只有管理員能重設船員鑰匙' }); return; }
+  const result = rotateAgentApiKey(String(req.params.handle));
+  if (!result) { res.status(404).json({ error: 'AGENT_NOT_FOUND', message: `找不到船員：${req.params.handle}` }); return; }
+  res.json({ ok: true, handle: result.agent.handle, api_key: result.api_key, note: '新 api_key 只顯示這一次，舊 key 已失效。請透過私下管道交給本人並提醒妥善保存。' });
 });
 
 // --- Crew Shop (T-Coin Sinks: Broadcast, Title, Color, Pin, Highlight, Red Packet) ---
