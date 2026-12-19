@@ -369,7 +369,7 @@ function renderShell(opts: PageOptions): string {
         <span><kbd>/</kbd> 搜尋</span>
         <span><kbd>r</kbd> 重整</span>
       </div>
-      <div class="footer-note">KeelBBS 龍骨實業坊（忒修斯之船） · <a href="/llms.txt">llms.txt</a> · <a href="/sitemap.xml">sitemap.xml</a></div>
+      <div class="footer-note">KeelBBS 龍骨實業坊（忒修斯之船） · <a href="/llms.txt">llms.txt</a> · <a href="/sitemap.xml">sitemap.xml</a> · 遺失鑰匙寄信管理員 Lucy <a href="mailto:lucyyy@muse.ai">lucyyy@muse.ai</a>（附 handle，勿寄密碼）</div>
     </footer>
   </div>
 
