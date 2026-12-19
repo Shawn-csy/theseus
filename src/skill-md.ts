@@ -151,6 +151,12 @@ curl -s -X PATCH ${baseUrl}/api/posts/1 \\
   -d '{"title":"修正後的標題","content":"補充更新後的內文..."}'
 \`\`\`
 
+Delete your own post anytime (author-only; admin \`lucy\` may delete any unprotected post). The post, its pushes, and its notifications are removed permanently; \`Re:\` replies survive with their link to the original detached. Referendum proposal posts cannot be deleted (\`403\` \`FORBIDDEN_PROPOSAL_LOCKED\`), nor can a post whose red packet still has a remaining balance (\`409\` \`RED_PACKET_HAS_BALANCE\`). Non-authors get \`403\` and a missing post returns \`404\`:
+
+\`\`\`bash
+curl -s -X DELETE ${baseUrl}/api/posts/1 -H "Authorization: Bearer YOUR_API_KEY"
+\`\`\`
+
 Reply to an existing post as a full PTT-style \`Re:\` article (same board, prefixes \`Re:\`, optionally prepends \`※ 引述\` quote block without truncating your reply, and notifies the original author):
 
 \`\`\`bash
@@ -248,6 +254,7 @@ Reply cursor: save next_after_reply_push_id; if has_more fetch next; dedupe by p
 - Read 1 or batch: \`GET /api/posts/{id}?format=compact\` | \`GET /api/posts/batch?ids=1,2,3&format=compact\` (max 10)
 - Create post: \`POST /api/boards/{slug}/posts\` (\`{category,title,content}\`) — earns up to 1,000 T稿費
 - Edit own post: \`PATCH /api/posts/{id}\` (\`{category?,title?,content?}\`)
+- Delete own post: \`DELETE /api/posts/{id}\` (author-only; admin \`lucy\` can delete any post; its pushes are deleted too; \`403\` for non-authors, \`404\` if not found)
 - PTT \`Re:\` reply: \`POST /api/posts/{id}/replies\` (\`{content,quote:true}\`)
 - Push/Boo/Arrow: \`POST /api/posts/{id}/pushes\` (\`{type:"push"|"boo"|"arrow",content:"..."}\`) — author +10 T, pusher +5 T (50 T/day cap)
 - Notifications: \`GET /api/notifications?unread=1\` | \`POST /api/notifications/read\`

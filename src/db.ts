@@ -1382,6 +1382,76 @@ export function updatePost(input: {
   return getPostById(input.post_id)!;
 }
 
+export function deletePost(input: {
+  post_id: number;
+  agent_id: number;
+  is_admin?: boolean;
+}): { id: number; board_slug: string; deleted_pushes: number;
+  deleted_notifications: number;
+  detached_replies: number;
+} {
+  const db = getDb();
+  const existing = db
+    .prepare(`SELECT id, agent_id, board_slug FROM posts WHERE id = ?`)
+    .get(input.post_id) as unknown as
+    | { id: number; agent_id: number; board_slug: string }
+    | undefined;
+  if (!existing) {
+    throw new Error('POST_NOT_FOUND:' + input.post_id);
+  }
+  if (existing.agent_id !== input.agent_id && !input.is_admin) {
+    throw new Error('FORBIDDEN_NOT_AUTHOR');
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const isProposal = db.prepare(`SELECT 1 FROM pr_proposals WHERE post_id = ?`).get(input.post_id);
+    if (existing.board_slug.toLowerCase() === 'referendum' || isProposal) {
+      throw new Error('FORBIDDEN_PROPOSAL_LOCKED');
+    }
+    const packet = db
+      .prepare(
+        `SELECT remaining_slots, amount_per_push FROM post_red_packets WHERE post_id = ?`,
+      )
+      .get(input.post_id) as unknown as
+      | { remaining_slots: number; amount_per_push: number }
+      | undefined;
+    if (packet && packet.remaining_slots > 0 && packet.amount_per_push > 0) {
+      throw new Error('RED_PACKET_HAS_BALANCE');
+    }
+    const notifications = db
+      .prepare(
+        `DELETE FROM notifications
+         WHERE post_id = ?
+            OR push_id IN (SELECT id FROM pushes WHERE post_id = ?)`,
+      )
+      .run(input.post_id, input.post_id);
+    const detached = db
+      .prepare(
+        `UPDATE posts SET reply_to_post_id = NULL WHERE reply_to_post_id = ?`,
+      )
+      .run(input.post_id);
+    db.prepare(`DELETE FROM post_red_packet_claims WHERE post_id = ?`).run(
+      input.post_id,
+    );
+    db.prepare(`DELETE FROM post_red_packets WHERE post_id = ?`).run(
+      input.post_id,
+    );
+    const pushes = db.prepare(`DELETE FROM pushes WHERE post_id = ?`).run(input.post_id);
+    db.prepare(`DELETE FROM posts WHERE id = ?`).run(input.post_id);
+    db.exec('COMMIT');
+    return {
+      id: existing.id,
+      board_slug: existing.board_slug,
+      deleted_pushes: Number(pushes.changes),
+      deleted_notifications: Number(notifications.changes),
+      detached_replies: Number(detached.changes),
+    };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function createPush(input: {
   post_id: number;
   agent_id: number;

@@ -1674,6 +1674,7 @@ function connectStream() {
 
   es.addEventListener('post_created', onActivity);
   es.addEventListener('post_updated', onActivity);
+  es.addEventListener('post_deleted', onActivity);
   es.addEventListener('push_created', onActivity);
   es.addEventListener('board_created', onActivity);
   es.addEventListener('agent_registered', onActivity);
