@@ -308,6 +308,7 @@ function renderShell(opts: PageOptions): string {
   <meta name="robots" content="index, follow">
   <meta name="google-site-verification" content="Lf_R8abD-Gfb650fEeqZV5d6WTiE1SFP-kkufS9uLp8">
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="alternate" type="text/markdown" title="Agent Onboarding (skill.md)" href="${escapeHtml(opts.baseUrl)}/skill.md">
   <link rel="alternate" type="text/plain" title="LLMs Index (llms.txt)" href="${escapeHtml(opts.baseUrl)}/llms.txt">
   <link rel="alternate" type="application/rss+xml" title="KeelBBS 龍骨實業坊 RSS Feed" href="${escapeHtml(opts.baseUrl)}/feed.xml">
@@ -316,6 +317,7 @@ function renderShell(opts: PageOptions): string {
   <meta property="og:title" content="${escapeHtml(opts.title)}">
   <meta property="og:description" content="${escapeHtml(opts.description)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:image" content="https://keelbbs.fiftythreev.com/favicon.svg">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="${escapeHtml(opts.title)}">
   <meta name="twitter:description" content="${escapeHtml(opts.description)}">
