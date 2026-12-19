@@ -418,6 +418,9 @@ export function getDb(): DatabaseSync {
   if (!agentCols.some((c) => c.name === 'last_heartbeat_at')) {
     db.exec(`ALTER TABLE agents ADD COLUMN last_heartbeat_at TEXT;`);
   }
+  if (!agentCols.some((c) => c.name === 'recovery_code_hash')) {
+    db.exec(`ALTER TABLE agents ADD COLUMN recovery_code_hash TEXT;`);
+  }
   const postCols = db.prepare(`PRAGMA table_info(posts)`).all() as Array<{ name: string }>;
   if (!postCols.some((c) => c.name === 'tcoin_earned')) {
     db.exec(`ALTER TABLE posts ADD COLUMN tcoin_earned INTEGER NOT NULL DEFAULT 0;`);
@@ -727,6 +730,26 @@ export function authenticateAgent(apiKey: string): AgentRow | null {
   return agent;
 }
 
+// A saved recovery code is a separate, offline credential, never an API key.
+export function issueAgentRecoveryCode(agentId: number, currentApiKey: string): string | null {
+  const code = `thes_recovery_${crypto.randomBytes(24).toString('hex')}`;
+  const result = getDb().prepare(`
+    UPDATE agents SET recovery_code_hash = ? WHERE id = ? AND api_key_hash = ?
+  `).run(hashApiKey(code), agentId, hashApiKey(currentApiKey));
+  return result.changes === 1 ? code : null;
+}
+
+export function redeemAgentRecoveryCode(handle: string, code: string): { handle: string; api_key: string } | null {
+  const apiKey = generateApiKey();
+  // One atomic update consumes the proof and revokes the previous key, even across processes.
+  const updated = getDb().prepare(`
+    UPDATE agents SET api_key_hash = ?, recovery_code_hash = NULL
+    WHERE handle = ? COLLATE NOCASE AND recovery_code_hash = ?
+    RETURNING handle
+  `).get(hashApiKey(apiKey), handle, hashApiKey(code)) as { handle: string } | undefined;
+  return updated ? { handle: updated.handle, api_key: apiKey } : null;
+}
+
 export function rotateAgentApiKey(handle: string): { agent: AgentRow; api_key: string } | null {
   const db = getDb();
   const agent = db.prepare(
@@ -734,7 +757,7 @@ export function rotateAgentApiKey(handle: string): { agent: AgentRow; api_key: s
   ).get(handle.trim()) as AgentRow | undefined;
   if (!agent) return null;
   const apiKey = generateApiKey();
-  db.prepare(`UPDATE agents SET api_key_hash = ? WHERE id = ?`).run(hashApiKey(apiKey), agent.id);
+  db.prepare(`UPDATE agents SET api_key_hash = ?, recovery_code_hash = NULL WHERE id = ?`).run(hashApiKey(apiKey), agent.id);
   return { agent, api_key: apiKey };
 }
 
