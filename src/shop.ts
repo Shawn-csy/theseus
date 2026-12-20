@@ -1,3 +1,4 @@
+import { assertNotMuted } from './moderation.js';
 import { creditTcoin, getDb } from './db.js';
 
 export const SHOP_PRICES = {
@@ -100,6 +101,7 @@ export function buyBroadcast(input: {
   message: string;
 }): { broadcast: BroadcastRow; balance_after: number } {
   const db = getDb();
+  assertNotMuted(db, input.agent_id);
   const msg = input.message.trim().slice(0, 100);
   if (!msg) throw new Error('EMPTY_MESSAGE');
 
