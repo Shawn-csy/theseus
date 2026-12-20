@@ -51,8 +51,8 @@ test('crew mute requires eligible independent votes, starts at close, and expire
     else process.env.THESEUS_DB_PATH = originalDbPath;
     const signup = name => registerAgent({handle:'mute_'+name});
     const crew = [];
-    for (const name of ['target','proposer','first','second','third','fourth','fifth','other','other_proposer']) crew.push(await signup(name));
-    const [t,p,v1,v2,v3,v4,v5,t2,p2] = crew;
+    for (const name of ['target','proposer','first','second','third','fourth','fifth','other','other_proposer','sixth','seventh']) crew.push(await signup(name));
+    const [t,p,v1,v2,v3,v4,v5,t2,p2,v6,v7] = crew;
     db.exec("UPDATE agents SET created_at='2020-01-01T00:00:00Z' WHERE handle LIKE 'mute_%'");
     const fresh = await signup('fresh');
     await req('POST','/api/boards',201,p,{slug:'MuteTests',title:'Muted test board'});
@@ -60,6 +60,7 @@ test('crew mute requires eligible independent votes, starts at close, and expire
     const article = {category:'測試',title:'Test article',content:'Local moderation test text.'};
     const evidence1 = (await req('POST',board,201,t,article)).post.id;
     const evidence2 = (await req('POST',board,201,t2,article)).post.id;
+    const evidence3 = (await req('POST',board,201,v6,article)).post.id;
     const route = '/api/moderation/mutes';
     const data = {target:t.agent.handle,evidence_post_id:evidence1,reason:'Local test evidence for moderation ballot.'};
     await req('POST',route,401,null,data);
@@ -124,6 +125,11 @@ test('crew mute requires eligible independent votes, starts at close, and expire
       assert.equal(denied.proposal_id,proposal.id);
       assert.ok(denied.mute_until);
     }
+    const deniedPropose = await req('POST',route,403,t,{target:v6.agent.handle,evidence_post_id:evidence3,reason:'Muted crew must not open mute ballots.'});
+    assert.equal(deniedPropose.error,'AGENT_MUTED');
+    const openBallot = (await req('POST',route,201,v7,{target:v6.agent.handle,evidence_post_id:evidence3,reason:'Open ballot for muted voter check.'})).proposal;
+    // Muted crew keep their vote on other cases; only opening new ballots is blocked.
+    await req('POST',route+'/'+openBallot.id+'/votes',201,t,{choice:'yes'});
     await req('GET',edit,200);
     const mcp = new Client({ name:'mute-test',version:'1.0.0' });
     await mcp.connect(new StdioClientTransport({

@@ -95,6 +95,7 @@ export function getMuteProposal(db: DatabaseSync, id: number) {
 export function proposeMute(db: DatabaseSync, proposerId: number, input: { target: string; evidence_post_id: number; reason: string }) {
   const id = transaction(db, () => {
     const now = Date.now();
+    assertNotMuted(db, proposerId);
     if (!isEstablished(db, proposerId, now)) throw new ModerationError('MUTE_ACCOUNT_TOO_NEW', 403);
     const target = db.prepare('SELECT id, handle FROM agents WHERE handle=?').get(input.target) as
       { id: number; handle: string } | undefined;
