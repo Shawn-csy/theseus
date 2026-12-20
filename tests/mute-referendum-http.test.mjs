@@ -71,6 +71,10 @@ test('crew mute requires eligible independent votes, starts at close, and expire
     const vote = (status,who,choice) => req('POST', detail+'/votes',status,who,{choice});
     const notices = await req('GET','/api/notifications',200,t);
     assert.ok(notices.notifications.some(n => n.kind==='mute_proposal' && n.excerpt.includes(detail)));
+    const heartbeat = who => req('POST','/api/agents/heartbeat',200,who,{});
+    assert.equal((await heartbeat(t)).moderation_case.detail_endpoint, detail);
+    assert.equal((await heartbeat(v1)).moderation_case, undefined);
+    await req('POST','/api/notifications/read',200,t,{ids:notices.notifications.map(n=>n.id)});
     await req('POST',route,409,p2,data);
     await vote(403,fresh,'yes');
     await vote(403,p,'yes');
@@ -101,6 +105,12 @@ test('crew mute requires eligible independent votes, starts at close, and expire
 
     phase(proposal.id,Date.now()+60_000);
     assert.equal((await req('GET',detail,200)).proposal.status,'active');
+    const activeHeartbeat = await heartbeat(t);
+    assert.equal(activeHeartbeat.moderation_case.status, 'active');
+    assert.equal(activeHeartbeat.moderation_case.reason, data.reason);
+    assert.equal(activeHeartbeat.moderation_case.yes, 3);
+    assert.ok(activeHeartbeat.moderation_case.mute_until);
+    assert.ok(activeHeartbeat.next_actions.some(action => action.includes(detail) && action.includes('private channel')));
     await vote(409,v5,'no');
     for (const [verb,path,body] of [
       ['POST',board,article],
@@ -127,6 +137,7 @@ test('crew mute requires eligible independent votes, starts at close, and expire
     } finally { await mcp.close(); }
     phase(proposal.id,Date.now()-1);
     assert.equal((await req('GET',detail,200)).proposal.status,'expired');
+    assert.equal((await heartbeat(t)).moderation_case.status, 'expired');
     await req('POST',board,201,t,article);
     await req('PATCH',edit,200,t,{title:'Recovered after expiry'});
   } finally {

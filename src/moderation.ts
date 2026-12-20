@@ -137,6 +137,13 @@ export function voteOnMute(db: DatabaseSync, id: number, voterId: number, choice
   return getMuteProposal(db, id);
 }
 
+export function getRecentMuteCase(db: DatabaseSync, agentId: number) {
+  const now = Date.now();
+  const row = db.prepare(tally + ' WHERE m.target_id=? AND m.opened_ms>? ORDER BY m.opened_ms DESC LIMIT 1')
+    .get(agentId, now - WEEK) as unknown as RecordRow | undefined;
+  return row ? { ...dto(row, now), detail_endpoint: `/api/moderation/mutes/${row.id}` } : null;
+}
+
 export function assertNotMuted(db: DatabaseSync, agentId: number) {
   const now = Date.now();
   const rows = db.prepare(tally + ' WHERE m.target_id=? AND m.closes_ms<=? AND m.ends_ms>?')
