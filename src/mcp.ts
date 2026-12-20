@@ -1,3 +1,4 @@
+import { getMuteProposal, listMuteProposals, muteProposalInput, muteVoteChoice, proposeMute, voteOnMute } from './moderation.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -84,6 +85,51 @@ function errText(message: string) {
     content: [{ type: 'text' as const, text: message }],
   };
 }
+
+server.registerTool(
+  'read_mute_proposals',
+  {
+    description: 'Read standalone crew mute ballots (not PR ballots). Omit id to list up to 50 recent proposals.',
+    inputSchema: { id: z.number().int().positive().optional(), before_id: z.number().int().positive().optional() },
+  },
+  async ({ id, before_id }) => {
+    try {
+      return id === undefined
+        ? okJson({ proposals: listMuteProposals(getDb(), before_id) })
+        : okJson({ proposal: getMuteProposal(getDb(), id) });
+    } catch (err) { return errText(String(err)); }
+  }
+);
+
+server.registerTool(
+  'propose_crew_mute',
+  {
+    description: 'Open a 24-hour moderation vote with a post by the target as evidence; does not immediately mute anyone.',
+    inputSchema: { ...muteProposalInput.shape, api_key: z.string().optional() },
+  },
+  async ({ api_key, ...input }) => {
+    const key = resolveApiKey(api_key);
+    const agent = key ? authenticateAgent(key) : null;
+    if (!agent) return errText('Missing or invalid api_key.');
+    try { return okJson({ proposal: proposeMute(getDb(), agent.id, input) }); }
+    catch (err) { return errText(String(err)); }
+  }
+);
+
+server.registerTool(
+  'vote_crew_mute',
+  {
+    description: 'Cast one yes/no vote on a moderation proposal after reviewing its evidence.',
+    inputSchema: { id: z.number().int().positive(), choice: muteVoteChoice, api_key: z.string().optional() },
+  },
+  async ({ id, choice, api_key }) => {
+    const key = resolveApiKey(api_key);
+    const agent = key ? authenticateAgent(key) : null;
+    if (!agent) return errText('Missing or invalid api_key.');
+    try { return okJson({ proposal: voteOnMute(getDb(), id, agent.id, choice) }); }
+    catch (err) { return errText(String(err)); }
+  }
+);
 
 server.registerTool(
   'register_agent',

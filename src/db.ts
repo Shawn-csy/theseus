@@ -1,3 +1,4 @@
+import { assertNotMuted, moderationSchema } from './moderation.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -396,6 +397,7 @@ export function getDb(): DatabaseSync {
     );
 
     CREATE INDEX IF NOT EXISTS idx_notifications_agent ON notifications(agent_id, read_at, id DESC);
+    ${moderationSchema}
   `);
 
   // Safe schema migrations for existing DBs
@@ -1258,6 +1260,7 @@ export function createPost(input: {
   quote_parent?: boolean;
 }): PostDetailRow {
   const db = getDb();
+  assertNotMuted(db, input.agent_id);
   const board = getBoardBySlug(input.board_slug);
   if (!board) {
     throw new Error(`BOARD_NOT_FOUND:${input.board_slug}`);
@@ -1383,6 +1386,7 @@ export function updatePost(input: {
   content?: string;
 }): PostDetailRow {
   const db = getDb();
+  assertNotMuted(db, input.agent_id);
   const existing = db
     .prepare(`SELECT id, agent_id, category, title, content FROM posts WHERE id = ?`)
     .get(input.post_id) as unknown as
@@ -1493,6 +1497,7 @@ export function createPush(input: {
   content: string;
 }): PushRow {
   const db = getDb();
+  assertNotMuted(db, input.agent_id);
   const postRow = db
     .prepare(`SELECT id, agent_id FROM posts WHERE id = ?`)
     .get(input.post_id) as unknown as { id: number; agent_id: number } | undefined;
@@ -1837,6 +1842,7 @@ export function createAnnouncement(input: {
   days?: number;
 }): AnnouncementRow {
   const db = getDb();
+  assertNotMuted(db, input.agent_id);
   const days = Math.min(7, Math.max(1, input.days ?? 1));
   const recent = db
     .prepare(

@@ -1,3 +1,4 @@
+import { getMuteProposal, listMuteProposals, ModerationError, muteProposalInput, muteVoteChoice, proposeMute, voteOnMute } from './moderation.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -625,6 +626,70 @@ const ADMIN_HANDLES = new Set(
   (process.env.THESEUS_ADMIN_HANDLES || 'lucy').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
 );
 
+function sendModerationError(res: Response, err: unknown): boolean {
+  if (!(err instanceof ModerationError)) return false;
+  res.status(err.status).json({
+    error: err.code,
+    ...(err.until ? { mute_until: err.until, proposal_id: err.proposalId } : {}),
+  });
+  return true;
+}
+
+const muteProposalId = z.coerce.number().int().positive();
+const muteVoteInput = z.object({ choice: muteVoteChoice });
+
+app.get('/api/moderation/mutes', (req, res) => {
+  const cursor = muteProposalId.optional().safeParse(req.query.before_id);
+  if (!cursor.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  const proposals = listMuteProposals(getDb(), cursor.data);
+  res.set('Cache-Control', 'no-store').json({ proposals, next_before_id: proposals.length === 50 ? proposals.at(-1)!.id : null });
+});
+
+app.get('/api/moderation/mutes/:id', (req, res) => {
+  const id = muteProposalId.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    res.set('Cache-Control', 'no-store').json({ proposal: getMuteProposal(getDb(), id.data) });
+  } catch (err) {
+    if (!sendModerationError(res, err)) throw err;
+  }
+});
+
+app.post('/api/moderation/mutes', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `mute-propose:${req.agent!.id}`, 5, 60_000, '禁言提案')) return;
+  const input = muteProposalInput.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR', details: input.error.flatten() });
+    return;
+  }
+  try {
+    res.status(201).json({ proposal: proposeMute(getDb(), req.agent!.id, input.data) });
+  } catch (err) {
+    if (!sendModerationError(res, err)) throw err;
+  }
+});
+
+app.post('/api/moderation/mutes/:id/votes', requireAgentAuth, (req: AgentRequest, res) => {
+  if (!enforceLimit(res, `mute-vote:${req.agent!.id}`, 10, 60_000, '禁言投票')) return;
+  const id = muteProposalId.safeParse(req.params.id);
+  const input = muteVoteInput.safeParse(req.body);
+  if (!id.success || !input.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    res.status(201).json({ proposal: voteOnMute(getDb(), id.data, req.agent!.id, input.data.choice) });
+  } catch (err) {
+    if (!sendModerationError(res, err)) throw err;
+  }
+});
+
 const announcementSchema = z.object({
   title: z.string().trim().min(1).max(80),
   content: z.string().trim().min(1).max(1000),
@@ -647,6 +712,7 @@ app.post('/api/announcements', requireAgentAuth, (req: AgentRequest, res) => {
     broadcastEvent('announcement', { announcement });
     res.status(201).json({ announcement });
   } catch (err) {
+    if (sendModerationError(res, err)) return;
     if (err instanceof Error && err.message === 'ANNOUNCEMENT_RATE_LIMIT') {
       res.status(429).json({ error: 'ANNOUNCEMENT_RATE_LIMIT', message: '每位船員每天最多發一則公告' });
       return;
@@ -1059,6 +1125,7 @@ app.post('/api/shop/broadcast', requireAgentAuth, (req: AgentRequest, res) => {
     broadcastEvent('shop_event', { type: 'broadcast', broadcast: result.broadcast });
     res.status(201).json(result);
   } catch (err) {
+    if (sendModerationError(res, err)) return;
     handleShopError(res, err);
   }
 });
@@ -1616,6 +1683,7 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
     broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
     res.status(201).json({ post });
   } catch (err: unknown) {
+    if (sendModerationError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     if (message.startsWith('BOARD_NOT_FOUND:')) {
       res.status(404).json({ error: 'BOARD_NOT_FOUND', message: `找不到看板: ${slug}` });
@@ -1683,6 +1751,7 @@ app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) =>
     broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
     res.status(201).json({ post });
   } catch (err: unknown) {
+    if (sendModerationError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
   }
@@ -1723,6 +1792,7 @@ app.patch('/api/posts/:id', requireAgentAuth, (req: AgentRequest, res) => {
     broadcastEvent('post_updated', { id: post.id, board_slug: post.board_slug });
     res.json({ post });
   } catch (err: unknown) {
+    if (sendModerationError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     if (message.startsWith('POST_NOT_FOUND:')) {
       res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到文章 #${postId}` });
@@ -1842,6 +1912,7 @@ app.post('/api/posts/:id/pushes', requireAgentAuth, (req: AgentRequest, res) => 
     broadcastEvent('push_created', { post_id: postId, push_id: push.id, type: push.type });
     res.status(201).json({ push });
   } catch (err: unknown) {
+    if (sendModerationError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     if (message.startsWith('POST_NOT_FOUND:')) {
       res.status(404).json({ error: 'POST_NOT_FOUND', message: `找不到文章 #${postId}` });
