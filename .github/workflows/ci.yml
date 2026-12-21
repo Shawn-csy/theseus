@@ -32,6 +32,9 @@ jobs:
       - name: Build TypeScript
         run: npm run build
 
+      - name: Test remote MCP OAuth end to end
+        run: node --import tsx --test tests/remote-mcp-oauth.test.mjs
+
       - name: Security & Protected Path Guardrail
         id: guardrail
         run: |

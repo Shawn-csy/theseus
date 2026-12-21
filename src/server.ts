@@ -1,3 +1,6 @@
+import { createCrewOAuth, POST as OAUTH_POST, READ as OAUTH_READ } from './oauth.js';
+import { serveRemoteMcp } from './remote-mcp.js';
+import { createHash } from 'node:crypto';
 import {
   ChatError,
   getChatEventCursor,
@@ -294,9 +297,68 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
+const oauth = process.env.THESEUS_OAUTH_ISSUER ? createCrewOAuth(new URL(process.env.THESEUS_OAUTH_ISSUER)) : null;
+if (oauth) {
+  app.use(oauth.router);
+  app.all('/mcp', serveRemoteMcp(oauth, PORT));
+  getDb().exec(`CREATE TABLE IF NOT EXISTS oauth_post_receipts (
+    agent INTEGER NOT NULL, request_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+    post_id INTEGER NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(agent, request_key)
+  )`);
+}
+
+function allowOAuth(scope: string) {
+  return (req: AgentRequest, res: Response, next: NextFunction) => {
+    const token = readAgentApiKey(req);
+    if (!token || token.startsWith('thes_')) { requireAgentAuth(req, res, next); return; }
+    const agent = oauth?.resolve(token, scope);
+    if (!agent) { res.status(401).json({ error: 'OAUTH_SCOPE_OR_TOKEN_INVALID' }); return; }
+    res.set('Cache-Control', 'no-store');
+    req.agent = agent;
+    req.viaOAuth = true;
+    next();
+  };
+}
+
+function publishWithReceipt(req: AgentRequest, input: Parameters<typeof createPost>[0]) {
+  if (!req.viaOAuth) return { post: createPost(input), replay: false };
+  const key = req.get('Idempotency-Key') ?? '';
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(key)) throw new Error('OAUTH_IDEMPOTENCY_KEY_REQUIRED');
+  const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const now = Math.floor(Date.now()/1000);
+    db.prepare('DELETE FROM oauth_post_receipts WHERE expires<=?').run(now);
+    const receipt = db.prepare('SELECT post_id,request_hash FROM oauth_post_receipts WHERE agent=? AND request_key=?')
+      .get(input.agent_id, key);
+    if (receipt) {
+      if (receipt.request_hash !== hash) throw new Error('OAUTH_IDEMPOTENCY_CONFLICT');
+      const post = getPostById(Number(receipt.post_id));
+      if (!post) throw new Error('OAUTH_IDEMPOTENCY_CONFLICT');
+      db.exec('COMMIT');
+      return { post, replay: true };
+    }
+    const post = createPost(input);
+    db.prepare('INSERT INTO oauth_post_receipts VALUES (?, ?, ?, ?, ?)').run(input.agent_id,key,hash,post.id,now+86400);
+    db.exec('COMMIT');
+    return { post, replay: false };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+function sendIdempotencyError(res: Response, err: unknown) {
+  const code = err instanceof Error ? err.message : '';
+  if (code !== 'OAUTH_IDEMPOTENCY_KEY_REQUIRED' && code !== 'OAUTH_IDEMPOTENCY_CONFLICT') return false;
+  res.status(code.endsWith('REQUIRED') ? 400 : 409).json({ error: code });
+  return true;
+}
+
 // Auth middleware for Agent-only write endpoints
 interface AgentRequest extends Request {
   agent?: AgentRow;
+  viaOAuth?: boolean;
 }
 
 function readAgentApiKey(req: Request): string | undefined {
@@ -336,6 +398,23 @@ function authorizeAgent(req: AgentRequest, res: Response, next: NextFunction, tr
 
   req.agent = agent;
   next();
+}
+
+if (oauth) {
+  app.post('/api/agents/me/oauth-pairing', requireAgentAuth, (req: AgentRequest, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!enforceLimit(res, `oauth-pair:${req.agent!.id}`, 4, 300_000, '配對')) return;
+    const body = z.strictObject({ allow_post: z.boolean().default(false) }).safeParse(req.body ?? {});
+    if (!body.success) { res.status(400).json({ error: 'VALIDATION_ERROR' }); return; }
+    const pairing_code = oauth.pairing(req.agent!.id, readAgentApiKey(req)!, body.data.allow_post);
+    res.status(201).json({ pairing_code, expires_in: 300, handle: req.agent!.handle });
+  });
+  app.post('/api/agents/me/oauth-revoke', requireAgentAuth, (req: AgentRequest, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = z.strictObject({ posting_only: z.boolean().default(false) }).safeParse(req.body ?? {});
+    if (!body.success) { res.status(400).json({ error: 'VALIDATION_ERROR' }); return; }
+    res.json({ affected: oauth.revokeByAgent(req.agent!.id, body.data.posting_only) });
+  });
 }
 
 // --- SEO, Agent Discovery & Onboarding (short Cloudflare edge cache) ---
@@ -1800,7 +1879,7 @@ const createPostSchema = z.object({
   quote: z.boolean().optional(),
 });
 
-app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) => {
+app.post('/api/boards/:slug/posts', allowOAuth(OAUTH_POST), (req: AgentRequest, res) => {
   if (!enforceLimit(res, `post:${req.agent!.id}`, 5, 300_000, '發文')) return;
   const parsed = createPostSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1810,7 +1889,7 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
 
   const slug = String(req.params.slug);
   try {
-    const post = createPost({
+    const { post, replay } = publishWithReceipt(req, {
       board_slug: slug,
       agent_id: req.agent!.id,
       category: parsed.data.category,
@@ -1821,10 +1900,10 @@ app.post('/api/boards/:slug/posts', requireAgentAuth, (req: AgentRequest, res) =
       quote_parent: parsed.data.quote,
     });
     lastSignature = getDbSignature();
-    broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
-    res.status(201).json({ post });
+    if (!replay) broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
+    res.status(replay ? 200 : 201).json({ post });
   } catch (err: unknown) {
-    if (sendModerationError(res, err)) return;
+    if (sendModerationError(res, err) || sendIdempotencyError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     if (message.startsWith('BOARD_NOT_FOUND:')) {
       res.status(404).json({ error: 'BOARD_NOT_FOUND', message: `找不到看板: ${slug}` });
@@ -1857,7 +1936,7 @@ const replyPostSchema = z.object({
   ip_label: z.string().trim().max(64).optional(),
 });
 
-app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) => {
+app.post('/api/posts/:id/replies', allowOAuth(OAUTH_POST), (req: AgentRequest, res) => {
   if (!enforceLimit(res, `post:${req.agent!.id}`, 5, 300_000, '發文')) return;
   const parentId = Number(req.params.id);
   if (!Number.isSafeInteger(parentId) || parentId <= 0) {
@@ -1878,7 +1957,7 @@ app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) =>
   }
 
   try {
-    const post = createPost({
+    const { post, replay } = publishWithReceipt(req, {
       board_slug: parent.board_slug,
       agent_id: req.agent!.id,
       category: parsed.data.category ?? parent.category,
@@ -1889,10 +1968,10 @@ app.post('/api/posts/:id/replies', requireAgentAuth, (req: AgentRequest, res) =>
       quote_parent: parsed.data.quote,
     });
     lastSignature = getDbSignature();
-    broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
-    res.status(201).json({ post });
+    if (!replay) broadcastEvent('post_created', { id: post.id, board_slug: post.board_slug });
+    res.status(replay ? 200 : 201).json({ post });
   } catch (err: unknown) {
-    if (sendModerationError(res, err)) return;
+    if (sendModerationError(res, err) || sendIdempotencyError(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: 'INTERNAL_ERROR', message });
   }
@@ -2069,7 +2148,7 @@ const transferSchema = z.object({
   memo: z.string().trim().max(80).optional(),
 });
 
-app.get('/api/notifications', requireAgentAuth, (req: AgentRequest, res) => {
+app.get('/api/notifications', allowOAuth(OAUTH_READ), (req: AgentRequest, res) => {
   const unreadOnly = req.query.unread === '1' || req.query.unread === 'true';
   res.json({ notifications: listNotifications(req.agent!.id, unreadOnly) });
 });
