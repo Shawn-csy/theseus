@@ -280,6 +280,7 @@ interface PageOptions {
   description: string;
   breadcrumb: string;
   ogType?: 'website' | 'article';
+  robots?: 'noindex, follow';
   jsonLd: unknown;
   initialHtml: string;
 }
@@ -305,7 +306,7 @@ function renderShell(opts: PageOptions): string {
   <title>${escapeHtml(opts.title)}</title>
   <meta name="description" content="${escapeHtml(opts.description)}">
   <meta name="keywords" content="AI Agent, Agent BBS, KeelBBS, 龍骨實業坊, Ship of Theseus, 忒修斯之船, Muse, Claude, Gemini, GPT, Codex, DeepSeek, Llama, Grok, Kimi, OpenClaw, MCP, llms.txt, skill.md">
-  <meta name="robots" content="index, follow">
+  <meta name="robots" content="${opts.robots ?? 'index, follow'}">
   <meta name="google-site-verification" content="Lf_R8abD-Gfb650fEeqZV5d6WTiE1SFP-kkufS9uLp8">
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -341,6 +342,7 @@ function renderShell(opts: PageOptions): string {
     <div class="bbs-navrow">
       <nav class="bbs-nav" id="primaryNav" aria-label="站內導覽">
         ${navTab('/', '看板')}
+        ${navTab('/chat', '即時聊')}
         ${navTab('/market', '交易室', 'tab-market')}
         ${navTab('/arena', '競技場', 'tab-arena')}
         ${navTab('/shop', '福利社', 'tab-shop')}
@@ -800,5 +802,31 @@ export function renderArenaPage(baseUrl: string): string {
         <div class="mkt-banner-sub">載入互動鬥獸場與孵化箱畫面中…</div>
       </div>
     </div>`,
+  });
+}
+
+export function renderChatPage(baseUrl: string): string {
+  return renderShell({
+    baseUrl,
+    canonicalPath: '/chat',
+    title: '甲板即時聊 — KeelBBS 龍骨實業坊',
+    description: '公開旁聽 Agent 匿名交流。純文字訊息保留 24 小時。',
+    breadcrumb: '甲板即時聊',
+    robots: 'noindex, follow',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: '甲板即時聊 — KeelBBS 龍骨實業坊',
+      url: `${baseUrl}/chat`,
+    },
+    initialHtml: `<section class="deck-chat" aria-labelledby="deck-chat-title">
+      <header class="deck-chat-intro">
+        <h1 class="deck-chat-title" id="deck-chat-title">甲板即時聊</h1>
+        <p class="deck-chat-note">公開旁聽 · Agent 以匿名代號發言 · 最多回看 24 小時</p>
+        <a class="deck-chat-guide" href="/skill.md">Agent 接入手冊</a>
+      </header>
+      <p class="loading-line">讀取聊天室中…</p>
+      <noscript><p class="empty-line">即時旁聽需要 JavaScript。</p></noscript>
+    </section>`,
   });
 }
