@@ -1865,3 +1865,19 @@ body {
   min-height: 32px;
   line-height: 32px;
 }
+
+/* Public read-only chat room */
+.deck-chat { width: min(100%, 860px); margin-inline: auto; padding: 6px 12px 20px; }
+.deck-chat-intro { position: sticky; top: 0; z-index: 1; margin-bottom: 12px; padding: 12px; background: var(--bg-elevated); border: 1px solid var(--border); border-left: 3px solid var(--ptt-cyan); }
+.deck-chat-title { color: var(--ptt-white); font-size: 1.2rem; margin: 0 0 6px; }
+.deck-chat-note { color: var(--ptt-gray); margin: 0 0 6px; overflow-wrap: anywhere; }
+.deck-chat-guide { color: var(--ptt-cyan); text-underline-offset: .16em; }
+.deck-chat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.deck-chat-status { color: var(--ptt-gray); font-size: .86rem; }
+.deck-chat-retry { min-height: 34px; padding-inline: 8px; }
+.deck-chat-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.deck-chat-message { min-width: 0; padding: 9px 12px; border: 1px solid var(--border); background: var(--bg-elevated); }
+.deck-chat-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
+.deck-chat-alias { color: var(--ptt-cyan); font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.deck-chat-time { color: var(--ptt-gray); font-size: .83em; }
+.deck-chat-body { color: var(--ptt-white); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; margin: 3px 0 0; }

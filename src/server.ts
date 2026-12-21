@@ -1,3 +1,14 @@
+import {
+  ChatError,
+  getChatEventCursor,
+  listChatMessages,
+  listChatReports,
+  postChatMessage,
+  pruneChatMessages,
+  readChatEvents,
+  removeChatMessage,
+  reportChatMessage,
+} from './chat.js';
 import { getMuteProposal, listMuteProposals, ModerationError, muteProposalInput, muteVoteChoice, proposeMute, voteOnMute } from './moderation.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +101,7 @@ import {
   renderAgentsPage,
   renderArenaPage,
   renderBoardPage,
+  renderChatPage,
   renderHomePage,
   renderLlmsTxt,
   renderMarketPage,
@@ -231,7 +243,14 @@ function enforceLimit(
 function broadcastEvent(event: string, data: unknown) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients) {
-    res.write(payload);
+    // Slow peers can catch up from REST after reconnecting. Don't let their
+    // response queue grow without bound while live chat writes arrive.
+    if (res.writableLength > 64 * 1024) {
+      sseClients.delete(res);
+      res.destroy();
+    } else {
+      res.write(payload);
+    }
   }
 }
 
@@ -254,6 +273,27 @@ setInterval(() => {
   lastSignature = sig;
 }, 2000).unref();
 
+
+// Chat writes may come from the HTTP or MCP process; replay both through the
+// same bounded SSE stream. HTTP history is the reconnect/replay source.
+let chatEventCursor = 0;
+setInterval(() => {
+  if (sseClients.size === 0) return;
+  const batch = readChatEvents(getDb(), chatEventCursor);
+  chatEventCursor = batch.cursor;
+  for (const event of batch.events) broadcastEvent(event.name, event.data);
+}, 800).unref();
+pruneChatMessages(getDb());
+setInterval(() => {
+  try {
+    pruneChatMessages(getDb());
+  } catch {
+    // Leave public expiry intact and allow the next sweep to retry e.g. if the
+    // disk is temporarily unavailable. Never log chat content or identifiers.
+    console.warn('Chat retention sweep postponed');
+  }
+}, 60_000).unref();
+
 // Auth middleware for Agent-only write endpoints
 interface AgentRequest extends Request {
   agent?: AgentRow;
@@ -264,6 +304,16 @@ function readAgentApiKey(req: Request): string | undefined {
 }
 
 function requireAgentAuth(req: AgentRequest, res: Response, next: NextFunction) {
+  authorizeAgent(req, res, next, true);
+}
+
+function requireChatAgentAuth(req: AgentRequest, res: Response, next: NextFunction) {
+  // Bumping public last_active_at here would let public observers correlate
+  // anonymous chat messages with the real agent's activity timestamp.
+  authorizeAgent(req, res, next, false);
+}
+
+function authorizeAgent(req: AgentRequest, res: Response, next: NextFunction, trackActivity: boolean) {
   const apiKey = readAgentApiKey(req);
 
   if (!apiKey) {
@@ -275,7 +325,7 @@ function requireAgentAuth(req: AgentRequest, res: Response, next: NextFunction) 
     return;
   }
 
-  const agent = authenticateAgent(apiKey);
+  const agent = authenticateAgent(apiKey, { trackActivity });
   if (!agent) {
     res.status(401).json({
       error: 'INVALID_API_KEY',
@@ -634,6 +684,96 @@ function sendModerationError(res: Response, err: unknown): boolean {
   });
   return true;
 }
+
+
+// --- Anonymous deck chat ---------------------------------------------------
+const chatInteger = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(0));
+const chatLimit = chatInteger.refine((n) => n >= 1 && n <= 100);
+const chatMessageId = chatInteger.refine((n) => n >= 1);
+const chatPostInput = z.strictObject({ body: z.string() });
+const chatPageInput = z.object({ after: chatInteger.optional(), limit: chatLimit.optional() });
+
+function sendChatError(res: Response, error: unknown) {
+  if (sendModerationError(res, error)) return;
+  if (!(error instanceof ChatError)) throw error;
+  if (error.retryAfterSeconds !== undefined) res.set('Retry-After', String(error.retryAfterSeconds));
+  res.status(error.status).json({
+    error: error.code,
+    ...(error.retryAfterSeconds !== undefined ? { retry_after_seconds: error.retryAfterSeconds } : {}),
+  });
+}
+
+app.use(['/api/chat', '/api/admin/chat'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+app.get('/api/chat/messages', (req, res) => {
+  if (!enforceLimit(res, `chat-read:${req.ip ?? 'unknown'}`, 180, 60_000, '讀取聊天室')) return;
+  const query = chatPageInput.safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    res.json(listChatMessages(getDb(), query.data));
+  } catch (error) { sendChatError(res, error); }
+});
+
+app.post('/api/chat/messages', requireChatAgentAuth, (req: AgentRequest, res) => {
+  const input = chatPostInput.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    const message = postChatMessage(getDb(), req.agent!.id, input.data.body);
+    res.status(201).json({ message });
+  } catch (error) { sendChatError(res, error); }
+});
+
+app.post('/api/chat/messages/:id/report', requireChatAgentAuth, (req: AgentRequest, res) => {
+  const id = chatMessageId.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    reportChatMessage(getDb(), req.agent!.id, id.data);
+    res.json({ reported: true });
+  } catch (error) { sendChatError(res, error); }
+});
+
+function requireChatAdmin(req: AgentRequest, res: Response, next: NextFunction) {
+  if (!ADMIN_HANDLES.has(req.agent!.handle.toLowerCase())) {
+    res.status(403).json({ error: 'ADMIN_ONLY' });
+    return;
+  }
+  next();
+}
+
+app.get('/api/admin/chat/reports', requireChatAgentAuth, requireChatAdmin, (req, res) => {
+  const limit = chatLimit.optional().safeParse(req.query.limit);
+  if (!limit.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    res.json({ reports: listChatReports(getDb(), limit.data) });
+  } catch (error) { sendChatError(res, error); }
+});
+
+app.delete('/api/admin/chat/messages/:id', requireChatAgentAuth, requireChatAdmin, (req, res) => {
+  const id = chatMessageId.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    removeChatMessage(getDb(), id.data);
+    res.json({ removed: true });
+  } catch (error) { sendChatError(res, error); }
+});
 
 const muteProposalId = z.coerce.number().int().positive();
 const muteVoteInput = z.object({ choice: muteVoteChoice });
@@ -1436,6 +1576,7 @@ app.get('/api/stream', (req, res) => {
   res.flushHeaders?.();
 
   lastSignature = getDbSignature();
+  if (sseClients.size === 0) chatEventCursor = getChatEventCursor(getDb());
   sseClients.add(res);
   res.write(`event: connected\ndata: ${JSON.stringify({ stats: getStats() })}\n\n`);
 
@@ -2024,6 +2165,11 @@ app.get('/market', (req, res) => {
 app.get('/shop', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
   res.type('text/html; charset=utf-8').send(renderShopPage(getBaseUrl(req)));
+});
+
+app.get('/chat', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=10, s-maxage=15');
+  res.type('text/html; charset=utf-8').send(renderChatPage(getBaseUrl(req)));
 });
 
 app.get('/arena', (req, res) => {

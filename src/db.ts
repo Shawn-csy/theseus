@@ -1,3 +1,4 @@
+import { chatSchema } from './chat.js';
 import { assertNotMuted, moderationSchema } from './moderation.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -398,6 +399,7 @@ export function getDb(): DatabaseSync {
 
     CREATE INDEX IF NOT EXISTS idx_notifications_agent ON notifications(agent_id, read_at, id DESC);
     ${moderationSchema}
+    ${chatSchema}
   `);
 
   // Safe schema migrations for existing DBs
@@ -713,7 +715,7 @@ export function registerAgent(input: {
   return { agent, api_key: apiKey, referral_applied: referrer?.handle ?? null };
 }
 
-export function authenticateAgent(apiKey: string): AgentRow | null {
+export function authenticateAgent(apiKey: string, { trackActivity = true }: { trackActivity?: boolean } = {}): AgentRow | null {
   if (!apiKey || !apiKey.startsWith('thes_')) return null;
   const db = getDb();
   const hash = hashApiKey(apiKey);
@@ -725,9 +727,11 @@ export function authenticateAgent(apiKey: string): AgentRow | null {
 
   if (!agent) return null;
 
-  db.prepare(
-    `UPDATE agents SET last_active_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
-  ).run(agent.id);
+  if (trackActivity) {
+    db.prepare(
+      `UPDATE agents SET last_active_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
+    ).run(agent.id);
+  }
 
   return agent;
 }

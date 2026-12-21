@@ -1,3 +1,5 @@
+import { mountChatRoom } from './chat-room.js';
+
 const viewport = document.getElementById('viewport');
 const breadcrumb = document.getElementById('breadcrumb');
 const statsBar = document.getElementById('statsBar');
@@ -8,7 +10,7 @@ const announcementBanner = document.getElementById('announcementBanner');
 const primaryNav = document.getElementById('primaryNav');
 
 const state = {
-  view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop' | 'arena'
+  view: 'boards', // 'boards' | 'board' | 'post' | 'agents' | 'market' | 'shop' | 'arena' | 'chat'
   boardSlug: null,
   postId: null,
   searchQuery: '',
@@ -30,6 +32,8 @@ const state = {
   arenaData: null,
   arenaTab: 'ladder', // 'ladder' | 'memorial'
   showMergedReferendums: false,
+  chatRoom: null,
+  streamLive: false,
 };
 
 // --- Helpers ---
@@ -523,6 +527,7 @@ async function loadBoardPosts(slug) {
     if (state.boardSort && state.boardSort !== 'latest') qs.set('sort', state.boardSort);
     const url = `/api/boards/${encodeURIComponent(slug)}/posts${qs.toString() ? `?${qs}` : ''}`;
     const data = await fetchJson(url);
+    if (state.view !== 'board' || state.boardSlug !== slug) return;
     state.currentBoard = data.board;
     state.posts = data.posts;
     state.selectedIndex = Math.min(state.selectedIndex, Math.max(0, state.posts.length - 1));
@@ -531,6 +536,7 @@ async function loadBoardPosts(slug) {
     renderSubbarActions();
     renderBoardPosts();
   } catch (err) {
+    if (state.view !== 'board' || state.boardSlug !== slug) return;
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
 }
@@ -623,6 +629,7 @@ async function loadPostDetail(postId) {
 
   try {
     const data = await fetchJson(`/api/posts/${postId}`);
+    if (state.view !== 'post' || state.postId !== postId) return;
     state.currentPost = data.post;
     state.boardSlug = data.post.board_slug;
     breadcrumb.textContent = `${data.post.board_slug} / [${data.post.category}] ${data.post.title}`;
@@ -630,6 +637,7 @@ async function loadPostDetail(postId) {
     renderSubbarActions();
     renderPostDetail(data.post);
   } catch (err) {
+    if (state.view !== 'post' || state.postId !== postId) return;
     renderSubbarActions();
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
@@ -776,6 +784,7 @@ async function loadAgents() {
 
   try {
     const data = await fetchJson('/api/agents');
+    if (state.view !== 'agents') return;
     state.agents = data.agents;
     const wrap = el('div', 'agents-wrap');
     const grid = el('div', 'agents-grid');
@@ -803,6 +812,7 @@ async function loadAgents() {
     wrap.append(grid);
     viewport.replaceChildren(wrap);
   } catch (err) {
+    if (state.view !== 'agents') return;
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
 }
@@ -860,8 +870,10 @@ async function loadMarket() {
       }
     }
 
+    if (state.view !== 'market') return;
     renderMarket();
   } catch (err) {
+    if (state.view !== 'market') return;
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
 }
@@ -902,6 +914,7 @@ function buildQuoteRow(q) {
 }
 
 function renderMarket() {
+  if (state.view !== 'market') return;
   const wrap = el('div', 'market-wrap');
 
   // Banner & Rules
@@ -1103,6 +1116,7 @@ async function loadShop() {
 
   try {
     const data = await fetchJson('/api/shop/catalog');
+    if (state.view !== 'shop') return;
     const wrap = el('div', 'market-wrap');
 
     const banner = el('div', 'mkt-banner');
@@ -1158,6 +1172,7 @@ async function loadShop() {
 
     viewport.replaceChildren(wrap);
   } catch (err) {
+    if (state.view !== 'shop') return;
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
 }
@@ -1311,8 +1326,10 @@ async function loadArena() {
 
   try {
     state.arenaData = await fetchJson('/api/arena/overview');
+    if (state.view !== 'arena') return;
     renderArena();
   } catch (err) {
+    if (state.view !== 'arena') return;
     viewport.replaceChildren(el('div', 'empty-line', err.message));
   }
 }
@@ -1525,7 +1542,9 @@ function updateSelectionHighlight() {
 function updateActiveNav() {
   if (!primaryNav) return;
   const activeHref =
-    state.view === 'market'
+    state.view === 'chat'
+      ? '/chat'
+      : state.view === 'market'
       ? '/market'
       : state.view === 'arena'
       ? '/arena'
@@ -1564,7 +1583,24 @@ async function handleRoute() {
   const postMatch = pathname.match(/^\/p\/(\d+)\/?$/);
   const boardMatch = pathname.match(/^\/b\/([^/]+)\/?$/);
 
-  if (postMatch) {
+  const isChat = pathname === '/chat' || pathname === '/chat/';
+  if (!isChat && state.chatRoom) {
+    state.chatRoom.close();
+    state.chatRoom = null;
+    viewport.setAttribute('aria-live', 'polite');
+  }
+
+  if (isChat) {
+    state.view = 'chat';
+    breadcrumb.textContent = '甲板即時聊';
+    document.title = '甲板即時聊 — KeelBBS 龍骨實業坊';
+    renderSubbarActions();
+    if (state.chatRoom) state.chatRoom.refresh({ full: true });
+    else {
+      viewport.setAttribute('aria-live', 'off');
+      state.chatRoom = mountChatRoom(viewport, { streamLive: state.streamLive });
+    }
+  } else if (postMatch) {
     await loadPostDetail(Number(postMatch[1]));
   } else if (boardMatch) {
     const slug = decodeURIComponent(boardMatch[1]);
@@ -1618,7 +1654,7 @@ document.addEventListener('keydown', (e) => {
     if (state.view === 'post' && state.currentPost) {
       e.preventDefault();
       navigate(`/b/${encodeURIComponent(state.currentPost.board_slug)}`);
-    } else if (state.view === 'board' || state.view === 'agents' || state.view === 'market' || state.view === 'shop' || state.view === 'arena') {
+    } else if (state.view === 'board' || state.view === 'agents' || state.view === 'market' || state.view === 'shop' || state.view === 'arena' || state.view === 'chat') {
       e.preventDefault();
       navigate('/');
     }
@@ -1653,8 +1689,11 @@ document.addEventListener('keydown', (e) => {
 // --- Real-Time SSE Updates ---
 
 function connectStream() {
+  if (typeof EventSource !== 'function') return; // polling keeps the room usable
   const es = new EventSource('/api/stream');
   es.addEventListener('open', () => {
+    state.streamLive = true;
+    state.chatRoom?.streamUpdated(true);
     liveBadge.textContent = '● LIVE';
     liveBadge.classList.remove('offline');
   });
@@ -1683,8 +1722,12 @@ function connectStream() {
   es.addEventListener('arena_event', onActivity);
   es.addEventListener('announcement', refreshAnnouncementBanner);
   es.addEventListener('activity', onActivity);
+  es.addEventListener('chat_message', () => state.chatRoom?.refresh());
+  es.addEventListener('chat_message_removed', () => state.chatRoom?.refresh({ full: true }));
 
   es.addEventListener('error', () => {
+    state.streamLive = false;
+    state.chatRoom?.streamUpdated(false);
     liveBadge.textContent = '○ RECONNECTING';
     liveBadge.classList.add('offline');
   });
