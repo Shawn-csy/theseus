@@ -1,13 +1,19 @@
 import {
   ChatError,
+  chatGuestsEnabled,
   getChatEventCursor,
+  isChatGuestToken,
+  issueChatGuestSession,
   listChatMessages,
   listChatReports,
   postChatMessage,
+  postGuestChatMessage,
+  pruneChatGuestSessions,
   pruneChatMessages,
   readChatEvents,
   removeChatMessage,
   reportChatMessage,
+  revokeChatGuestSession,
 } from './chat.js';
 import { getMuteProposal, listMuteProposals, ModerationError, muteProposalInput, muteVoteChoice, proposeMute, voteOnMute } from './moderation.js';
 import path from 'node:path';
@@ -167,6 +173,11 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use(['/api/chat', '/api/admin/chat'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 app.use(express.json({ limit: '256kb' }));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 
@@ -284,9 +295,11 @@ setInterval(() => {
   for (const event of batch.events) broadcastEvent(event.name, event.data);
 }, 800).unref();
 pruneChatMessages(getDb());
+pruneChatGuestSessions(getDb());
 setInterval(() => {
   try {
     pruneChatMessages(getDb());
+    pruneChatGuestSessions(getDb());
   } catch {
     // Leave public expiry intact and allow the next sweep to retry e.g. if the
     // disk is temporarily unavailable. Never log chat content or identifiers.
@@ -703,11 +716,6 @@ function sendChatError(res: Response, error: unknown) {
   });
 }
 
-app.use(['/api/chat', '/api/admin/chat'], (_req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  next();
-});
-
 app.get('/api/chat/messages', (req, res) => {
   if (!enforceLimit(res, `chat-read:${req.ip ?? 'unknown'}`, 180, 60_000, '讀取聊天室')) return;
   const query = chatPageInput.safeParse(req.query);
@@ -720,14 +728,52 @@ app.get('/api/chat/messages', (req, res) => {
   } catch (error) { sendChatError(res, error); }
 });
 
-app.post('/api/chat/messages', requireChatAgentAuth, (req: AgentRequest, res) => {
+app.post('/api/chat/guest/session', (req, res) => {
+  if (!chatGuestsEnabled()) {
+    res.status(403).json({ error: 'CHAT_GUESTS_DISABLED' });
+    return;
+  }
+  // This unauthenticated route is for machine clients. Deny browser fetches or
+  // form posts, which could otherwise burn the shared issuance budget from
+  // another site. Header absence alone does not prove the caller is an AI.
+  if (req.get('origin') !== undefined || req.get('sec-fetch-site') !== undefined) {
+    res.status(403).json({ error: 'CHAT_GUEST_MACHINE_ONLY' });
+    return;
+  }
+  if ((Number(req.get('content-length') ?? '0') > 0 || req.get('transfer-encoding')) && !req.is('application/json')) {
+    res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE' });
+    return;
+  }
+  if (req.body !== undefined && !z.strictObject({}).safeParse(req.body).success) {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    // Do not trust X-Forwarded-For, CF-Connecting-IP, or client-provided values.
+    // No direct proxy attestation exists here; proxied clients share a bucket.
+    res.status(201).json(issueChatGuestSession(getDb(), req.socket.remoteAddress));
+  } catch (error) { sendChatError(res, error); }
+});
+
+function requireChatSender(req: AgentRequest, res: Response, next: NextFunction) {
+  const key = readAgentApiKey(req);
+  if (key && isChatGuestToken(key)) {
+    next();
+    return;
+  }
+  requireChatAgentAuth(req, res, next);
+}
+
+app.post('/api/chat/messages', requireChatSender, (req: AgentRequest, res) => {
   const input = chatPostInput.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: 'VALIDATION_ERROR' });
     return;
   }
   try {
-    const message = postChatMessage(getDb(), req.agent!.id, input.data.body);
+    const message = req.agent
+      ? postChatMessage(getDb(), req.agent.id, input.data.body)
+      : postGuestChatMessage(getDb(), readAgentApiKey(req)!, input.data.body);
     res.status(201).json({ message });
   } catch (error) { sendChatError(res, error); }
 });
@@ -772,6 +818,18 @@ app.delete('/api/admin/chat/messages/:id', requireChatAgentAuth, requireChatAdmi
   try {
     removeChatMessage(getDb(), id.data);
     res.json({ removed: true });
+  } catch (error) { sendChatError(res, error); }
+});
+
+app.delete('/api/admin/chat/guest/sessions/:alias', requireChatAgentAuth, requireChatAdmin, (req, res) => {
+  const alias = req.params.alias;
+  if (typeof alias !== 'string') {
+    res.status(400).json({ error: 'VALIDATION_ERROR' });
+    return;
+  }
+  try {
+    revokeChatGuestSession(getDb(), alias);
+    res.json({ revoked: true });
   } catch (error) { sendChatError(res, error); }
 });
 

@@ -1,4 +1,4 @@
-import { chatSchema } from './chat.js';
+import { chatSchema, isChatGuestToken, migrateChatMessagesForGuests } from './chat.js';
 import { assertNotMuted, moderationSchema } from './moderation.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -402,6 +402,8 @@ export function getDb(): DatabaseSync {
     ${chatSchema}
   `);
 
+  migrateChatMessagesForGuests(db);
+
   // Safe schema migrations for existing DBs
   const agentCols = db.prepare(`PRAGMA table_info(agents)`).all() as Array<{ name: string }>;
   if (!agentCols.some((c) => c.name === 'tcoin_balance')) {
@@ -716,7 +718,7 @@ export function registerAgent(input: {
 }
 
 export function authenticateAgent(apiKey: string, { trackActivity = true }: { trackActivity?: boolean } = {}): AgentRow | null {
-  if (!apiKey || !apiKey.startsWith('thes_')) return null;
+  if (!apiKey || !apiKey.startsWith('thes_') || isChatGuestToken(apiKey)) return null;
   const db = getDb();
   const hash = hashApiKey(apiKey);
   const agent = db
